@@ -242,6 +242,61 @@ export default function App() {
     });
   }
 
+  async function toProviderReferenceUrl(ref, userId, temporaryPaths) {
+    if (typeof ref?.url !== "string") {
+      throw new Error("A character reference is missing its image.");
+    }
+
+    const configuredUrl = import.meta.env.VITE_SUPABASE_URL;
+    if (!configuredUrl) throw new Error("Supabase is not configured.");
+
+    if (ref.url.startsWith("https://")) {
+      const source = new URL(ref.url);
+      const trustedHost = new URL(configuredUrl).host;
+      if (
+        source.host !== trustedHost ||
+        !source.pathname.includes("/storage/v1/object/sign/character-refs/")
+      ) {
+        throw new Error("A saved reference image URL could not be verified.");
+      }
+      return ref.url;
+    }
+
+    if (!ref.url.startsWith("data:image/")) {
+      throw new Error("Unsupported character reference image.");
+    }
+
+    const response = await fetch(ref.url);
+    if (!response.ok) throw new Error("Could not prepare a character reference.");
+    const blob = await response.blob();
+    const extensions = {
+      "image/png": "png",
+      "image/jpeg": "jpg",
+      "image/webp": "webp"
+    };
+    const extension = extensions[blob.type];
+    if (!extension) throw new Error("References must be PNG, JPEG or WebP.");
+    if (blob.size > 2 * 1024 * 1024) {
+      throw new Error("Each reference image must be 2 MB or smaller.");
+    }
+
+    const path = userId + "/generation-temp/" + crypto.randomUUID() + "." + extension;
+    const { error: uploadError } = await supabase.storage
+      .from("character-refs")
+      .upload(path, blob, {
+        contentType: blob.type,
+        upsert: false
+      });
+    if (uploadError) throw uploadError;
+    temporaryPaths.push(path);
+
+    const { data, error } = await supabase.storage
+      .from("character-refs")
+      .createSignedUrl(path, 60 * 60);
+    if (error) throw error;
+    return data.signedUrl;
+  }
+
   async function handleReferenceFiles(event) {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
@@ -269,14 +324,28 @@ export default function App() {
   }
 
   async function generate() {
-    setBusy(true); setError(""); setResult(""); setActiveComicId(null); setStatus("Sending your comic brief…");
+    const temporaryReferencePaths = [];
+    setBusy(true); setError(""); setResult(""); setActiveComicId(null); setStatus("Preparing character references…");
     try {
       const { data: authData, error: authError } = await supabase.auth.getSession();
       if (authError || !authData?.session) throw new Error("Please sign in again before generating.");
+
+      const selectedRefs = refs.slice(0, 4);
       const referenceImages = provider === "openai"
-        ? await Promise.all(refs.slice(0,4).map(toOpenAiReferenceDataUrl))
-        : refs.slice(0,4).map(x => x.url);
-      const payload = { ...config, referenceImages, referenceManifest: refs.slice(0,4).map(({ name, character, view }) => ({ name, character, view })) };
+        ? await Promise.all(selectedRefs.map(toOpenAiReferenceDataUrl))
+        : await Promise.all(selectedRefs.map(ref =>
+            toProviderReferenceUrl(ref, authData.session.user.id, temporaryReferencePaths)
+          ));
+
+      const payload = {
+        ...config,
+        referenceImages,
+        referenceManifest: selectedRefs.map(({ name, character, view }) => ({
+          name, character, view
+        }))
+      };
+
+      setStatus("Sending your complete comic-page brief…");
       const response = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + authData.session.access_token },
@@ -284,6 +353,7 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Generation failed.");
+
       let image = data.image;
       if (provider === "replicate" && data.predictionId && data.status !== "succeeded") {
         let completed = false;
@@ -296,10 +366,11 @@ export default function App() {
           if (!poll.ok) throw new Error(p.error || "Could not check generation.");
           if (p.status === "succeeded") { image = p.image; completed = true; break; }
           if (["failed", "canceled"].includes(p.status)) throw new Error(p.error || "Replicate job " + p.status + ".");
-          setStatus("Rendering full page with Replicate… " + Math.min(99, Math.round((i + 1) / 90 * 100)) + "%");
+          setStatus("Rendering your single full comic page with Replicate… " + Math.min(99, Math.round((i + 1) / 90 * 100)) + "%");
         }
         if (!completed) throw new Error("Generation is taking longer than expected. Check your Replicate dashboard.");
       }
+
       if (!image) throw new Error("The provider completed without returning an image. Check your model output configuration.");
       setResult(image);
       setStatus(data.blurred ? "Generated. Venice marked the result as blurred." : "Your complete comic page is ready. Saving it to your library…");
@@ -316,7 +387,19 @@ export default function App() {
     } catch (e) {
       setError(e.message || "Something went wrong.");
       setStatus("");
-    } finally { setBusy(false); }
+    } finally {
+      if (temporaryReferencePaths.length) {
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from("character-refs")
+            .remove(temporaryReferencePaths);
+          if (cleanupError) console.warn("Temporary reference cleanup failed:", cleanupError);
+        } catch (cleanupError) {
+          console.warn("Temporary reference cleanup failed:", cleanupError);
+        }
+      }
+      setBusy(false);
+    }
   }
 
   async function saveCharacter() {
@@ -527,7 +610,7 @@ export default function App() {
                 <Field label="INTIMACY"><Select value={config.intimacy || "Passionate kissing and embraces"} onChange={v => set("intimacy", v)} items={["Romantic affection","Passionate kissing and embraces","Suggestive non-explicit intimacy"]}/></Field>
               </div>
               <Field label="ARTISTIC FIGURE TREATMENT"><Select value={config.nudityTreatment || "Implied nudity with strategic shadows and drapery"} onChange={v => set("nudityTreatment", v)} items={["Fully clothed","Elegant lingerie","Implied nudity with strategic shadows and drapery","Classical non-explicit figure study","Silhouette and backlit figure study"]}/></Field>
-              <p className="tiny-note">Mature themes and non-explicit artistic figure studies only. No graphic sexual activity or explicit genital detail. Provider content policies apply.</p>
+              <p className="tiny-note">Use only clearly adult fictional characters and consensual scenarios. The selected provider and model still enforce their own terms and content restrictions.</p>
             </>}
               <p className="tiny-note">Provider safeguards and model restrictions always apply.</p>
             </div>}
