@@ -573,7 +573,7 @@ export default function App() {
               <Field label="REFERENCE BELONGS TO"><Select value={referenceCharacter} onChange={setReferenceCharacter} items={["Character 1","Character 2","Shared scene reference"]}/></Field>
               <Field label="REFERENCE VIEW"><Select value={referenceView} onChange={setReferenceView} items={["Face close-up","Front view","Three-quarter view","Side profile","Full body front","Full body back","Outfit reference","Expression reference","Pose reference","Environment reference"]}/></Field>
             </div>
-            <div className="reference-drop"><ImagePlus size={20}/><div><b>Add character reference images</b><small>PNG, JPEG or WebP · Up to 4 images · 2 MB each. Assign each image to a character and view before uploading.</small></div>
+            <div className="reference-drop"><ImagePlus size={20}/><div><b>Add character reference images</b><small>PNG, JPEG or WebP · Up to 4 images · 2 MB each. Assign each image to a character and view before uploading. Provider models may accept fewer references.</small></div>
               <input type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={handleReferenceFiles}/>
               {refs.length > 0 && <small>{refs.length}/4 references attached</small>}
             </div>
@@ -599,7 +599,7 @@ export default function App() {
               <button className={provider === "replicate" ? "provider-option selected" : "provider-option"} onClick={() => setProvider("replicate")}><b>Replicate</b><small>Configurable model endpoint</small><span>{health.replicate ? "Connected" : "Needs API key + model"}</span></button>
             </div>
             {provider === "openai" && <div className="provider-note"><Sparkles size={16}/> OpenAI uses the Responses API with image references and multi-turn refinement. One request returns one complete comic page.</div>}
-            {provider === "venice" && <Field label="VENICE MODEL"><input value={veniceModel} onChange={e => setVeniceModel(e.target.value)} title="Set VENICE_IMAGE_MODEL in server .env"/></Field>}
+            {provider === "venice" && <><Field label="VENICE TEXT-TO-IMAGE MODEL"><input value={veniceModel} onChange={e => setVeniceModel(e.target.value)} title="Used when no character references are attached. Set VENICE_IMAGE_MODEL in server .env"/></Field><div className="provider-note"><ImagePlus size={16}/> With character references, Venice uses one multi-edit request with a page-sized blank canvas and your assigned references. The model's image-input limit determines how many references are used.</div></>}
             <div className="provider-note"><ShieldCheck size={16}/> Provider credentials stay on your server. Model availability and content rules are controlled by each provider.</div>
             <button className="advanced-toggle" onClick={() => setAdvanced(v => !v)}><Settings2 size={15}/> Advanced content settings <ChevronDown size={15}/></button>
             {advanced && <div className="adult-settings"><label className="toggle-row"><span><b>18+ mature-content mode</b><small>For adult-only fictional characters and themes. Provider policies still apply.</small></span><input type="checkbox" checked={!!config.adultMode} onChange={e => { if (e.target.checked && window.confirm("I confirm I am 18 or older and will only create content featuring clearly adult fictional characters. Provider policies still apply.")) set("adultMode", true); else set("adultMode", false); }}/></label>
@@ -607,9 +607,9 @@ export default function App() {
               <Field label="ADULT SUBGENRE"><Select value={config.adultSubgenre || "Sensual Romance"} onChange={v => set("adultSubgenre", v)} items={adultSubgenres}/></Field>
               <div className="two-col">
                 <Field label="SENSUALITY"><Select value={config.sensuality || "Moderate"} onChange={v => set("sensuality", v)} items={["Subtle","Moderate","Strong"]}/></Field>
-                <Field label="INTIMACY"><Select value={config.intimacy || "Passionate kissing and embraces"} onChange={v => set("intimacy", v)} items={["Romantic affection","Passionate kissing and embraces","Suggestive non-explicit intimacy"]}/></Field>
+                <Field label="INTIMACY"><Select value={config.intimacy || "Passionate kissing and embraces"} onChange={v => set("intimacy", v)} items={["Romantic affection","Passionate kissing and embraces","Suggestive intimacy","Explicit consensual adult intimacy"]}/></Field>
               </div>
-              <Field label="ARTISTIC FIGURE TREATMENT"><Select value={config.nudityTreatment || "Implied nudity with strategic shadows and drapery"} onChange={v => set("nudityTreatment", v)} items={["Fully clothed","Elegant lingerie","Implied nudity with strategic shadows and drapery","Classical non-explicit figure study","Silhouette and backlit figure study"]}/></Field>
+              <Field label="ARTISTIC FIGURE TREATMENT"><Select value={config.nudityTreatment || "Implied nudity with strategic shadows and drapery"} onChange={v => set("nudityTreatment", v)} items={["Fully clothed","Elegant lingerie","Implied nudity with strategic shadows and drapery","Classical non-explicit figure study","Artistic full nudity","Nude adult figure study","Silhouette and backlit figure study"]}/></Field>
               <p className="tiny-note">Use only clearly adult fictional characters and consensual scenarios. The selected provider and model still enforce their own terms and content restrictions.</p>
             </>}
               <p className="tiny-note">Provider safeguards and model restrictions always apply.</p>
