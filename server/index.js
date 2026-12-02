@@ -26,7 +26,7 @@ function adaptivePanelComposition(panels) {
     5: "ONE wide hero panel at top; TWO unequal panels in the middle row; TWO lower panels with different widths for reaction and payoff.",
     6: "ONE wide opening panel; TWO middle panels side-by-side; TWO lower panels with an asymmetrical split; ONE wide closing strip. Vary heights to pace the action.",
     7: "ONE wide opening panel; TWO middle panels; TWO dynamic angled action/reaction panels; TWO lower panels, with the final panel visually emphasized.",
-    8: "REFERENCE PAGE RHYTHM: ONE large full-width opening panel across the top (roughly 28-32%); TWO middle panels with unequal widths; TWO larger lower-middle panels with a diagonal or slanted gutter; TWO bottom panels with a close-up/reaction panel and a romantic/emotional payoff. Keep all seven gutters clear and reading order unmistakable.",
+    8: "ONE large full-width opening panel; TWO unequal middle panels; THREE varied action/reaction panels in the lower-middle section; TWO bottom panels for a close-up and emotional payoff. Exactly eight bordered panels, with a clear reading path.",
     9: "ONE wide opening panel; TWO unequal panels beneath; THREE varied panels in the central action row; TWO lower reaction panels; ONE wide final payoff panel.",
     12: "ONE wide opening panel; THREE varied panels in the next row; THREE varied action/reaction panels in the middle; THREE narrower cinematic beats in the next row; TWO wider closing panels. Use varied widths/heights and occasional diagonal gutters, never a uniform grid."
   };
@@ -50,10 +50,10 @@ function buildComicPrompt(config, maxLength = 30000) {
     "Layout preference: " + clip(config.layout, 65) + ". Apply the adaptive panel composition plan for the exact panel count while respecting this preference. Aspect ratio: " + clip(config.ratio, 25) + ".",
     "Mood: " + clip(config.mood, 35) + ". Colors: " + clip(config.color, 55) + ". Detail: " + clip(config.detail, 35) + ". Ending: " + clip(config.ending, 45) + ".",
     config.adultMode ? "Mature creative direction: " + clip(config.adultSubgenre, 60) + "; sensuality " + clip(config.sensuality, 20) + "; intimacy " + clip(config.intimacy, 120) + "; figure treatment " + clip(config.nudityTreatment, 120) + ". All depicted characters must be clearly adults and intimate activity must be consensual. Follow the selected provider model policy." : "",
-    "Scene: " + clip(config.scene, 260),
-    (config.identityLock !== false ? "STRICT CHARACTER IDENTITY LOCK (" + clip(config.identityPriority || "Strict identity lock", 40) + "): " : "Character continuity: ") + clip(config.characters, 260),
-    "Outfit continuity: " + clip(config.outfit, 140),
-    "Reference assignment: " + (Array.isArray(config.referenceManifest) ? config.referenceManifest.slice(0,4).map((ref,index) => "Image " + (index + 1) + " = " + clip(ref.character, 30) + ", " + clip(ref.view, 40) + ", file " + clip(ref.name, 60)).join("; ") : "Use attached references in upload order.") + ". Preserve each character's own face; never swap identities.",
+    "Complete scene and story description: " + clip(config.scene, 9000),
+    (config.identityLock !== false ? "STRICT CHARACTER IDENTITY LOCK (" + clip(config.identityPriority || "Strict identity lock", 40) + "): " : "Character continuity: ") + clip(config.characters, 2200),
+    "Outfit continuity: " + clip(config.outfit, 1200),
+    "Character reference assignment: " + (Array.isArray(config.referenceManifest) ? config.referenceManifest.slice(0,4).map((ref,index) => "Character reference " + (index + 1) + " = " + clip(ref.character, 30) + ", " + clip(ref.view, 40) + ", file " + clip(ref.name, 60)).join("; ") : "Use attached references in upload order.") + ". The reference order corresponds to the uploaded reference images, excluding any provider-created blank canvas. Preserve each person's own face; never swap, blend or average identities.",
     "Use cinematic pacing with varied wide, medium, close-up and reaction shots. Every panel advances the same story. Keep faces, body proportions, hairstyles, clothes, props, location and lighting consistent. Use clean gutters and professional composition. The layout is a single unified page design, not a collection of independent images.",
     dialogue,
     "FINAL OUTPUT CHECK: Render the entire page and all panels together inside this ONE image. Exactly one generation call, exactly one image output, exactly " + panels + " panels. No separate panel files, no extra pages, no alternatives, no thumbnails, no contact sheets and no post-generation stitching.",
@@ -61,7 +61,7 @@ function buildComicPrompt(config, maxLength = 30000) {
       ? "All fictional characters must be clearly adults. Follow the image provider's own content policy."
       : "Follow the image provider's content policy. All characters must be clearly adults."
   ].join("\n\n");
-  // The Venice OpenAI-compatible endpoint has a 1,500-character prompt limit.
+  // The selected provider/model enforces its own prompt-character limit.
   return prompt.slice(0, maxLength);
 }
 
