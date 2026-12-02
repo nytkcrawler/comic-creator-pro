@@ -3,6 +3,7 @@ import express from "express";
 import { createClient } from "@supabase/supabase-js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { deflateSync } from "node:zlib";
 
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,7 +49,7 @@ function buildComicPrompt(config, maxLength = 30000) {
     "Genre: " + clip(config.genre, 65) + (config.adultMode ? ". Adult subgenre: " + clip(config.adultSubgenre, 60) + "." : "."),
     "Layout preference: " + clip(config.layout, 65) + ". Apply the adaptive panel composition plan for the exact panel count while respecting this preference. Aspect ratio: " + clip(config.ratio, 25) + ".",
     "Mood: " + clip(config.mood, 35) + ". Colors: " + clip(config.color, 55) + ". Detail: " + clip(config.detail, 35) + ". Ending: " + clip(config.ending, 45) + ".",
-    config.adultMode ? "Mature creative direction: sensuality " + clip(config.sensuality, 20) + "; intimacy " + clip(config.intimacy, 65) + "; artistic figure treatment " + clip(config.nudityTreatment, 100) + ". Keep all depictions non-explicit and within provider policy." : "",
+    config.adultMode ? "Mature creative direction: " + clip(config.adultSubgenre, 60) + "; sensuality " + clip(config.sensuality, 20) + "; intimacy " + clip(config.intimacy, 120) + "; figure treatment " + clip(config.nudityTreatment, 120) + ". All depicted characters must be clearly adults and intimate activity must be consensual. Follow the selected provider model policy." : "",
     "Scene: " + clip(config.scene, 260),
     (config.identityLock !== false ? "STRICT CHARACTER IDENTITY LOCK (" + clip(config.identityPriority || "Strict identity lock", 40) + "): " : "Character continuity: ") + clip(config.characters, 260),
     "Outfit continuity: " + clip(config.outfit, 140),
@@ -229,29 +230,197 @@ async function generateWithOpenAI(prompt, config, previousResponseId = null, ref
   };
 }
 
+function pngChunk(type, data) {
+  const typeBuffer = Buffer.from(type);
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length, 0);
+  const crcInput = Buffer.concat([typeBuffer, data]);
+  let crc = 0xffffffff;
+  for (const byte of crcInput) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+  }
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 0);
+  return Buffer.concat([length, typeBuffer, data, checksum]);
+}
+
+function blankComicCanvas(ratio) {
+  const dimensions = {
+    "Landscape 16:9": [1152, 648],
+    "Vertical 9:16": [648, 1152],
+    "Square 1:1": [1024, 1024],
+    "Portrait 3:4": [768, 1024],
+    "Portrait 2:3": [768, 1152],
+    "Comic Page A4": [768, 1152]
+  };
+  const [width, height] = dimensions[ratio] || dimensions["Portrait 2:3"];
+  const rowBytes = width * 4 + 1;
+  const raw = Buffer.alloc(rowBytes * height, 255);
+  for (let y = 0; y < height; y++) raw[y * rowBytes] = 0;
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const png = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0))
+  ]);
+  return "data:image/png;base64," + png.toString("base64");
+}
+
+async function veniceMaxInputImages(key, modelId) {
+  try {
+    const response = await fetch("https://api.venice.ai/api/v1/models?type=inpaint", {
+      headers: { Authorization: "Bearer " + key }
+    });
+    if (!response.ok) return 3;
+    const payload = await response.json();
+    const models = payload.data || payload.models || [];
+    const match = models.find(item =>
+      (item.id || item.model_id || item.modelId) === modelId
+    );
+    const value = Number(
+      match?.model_spec?.constraints?.maxInputImages ??
+      match?.constraints?.maxInputImages ??
+      3
+    );
+    return Number.isFinite(value) && value >= 1 ? Math.min(value, 10) : 3;
+  } catch {
+    return 3;
+  }
+}
+
 async function generateWithVenice(prompt, config, model) {
   const key = process.env.VENICE_API_KEY;
   if (!key) throw new Error("VENICE_API_KEY is missing on the server.");
-  const moderation = config.adultMode && process.env.VENICE_MODERATION === "low" ? "low" : "auto";
-  const response = await fetch("https://api.venice.ai/api/v1/images/generations", {
+
+  const references = Array.isArray(config.referenceImages)
+    ? config.referenceImages.filter(value =>
+        typeof value === "string" &&
+        (/^https:\/\//i.test(value) || /^data:image\/(png|jpeg|jpg|webp);base64,/i.test(value))
+      ).slice(0, 4)
+    : [];
+
+  if (references.length) {
+    const modelId = process.env.VENICE_REFERENCE_EDIT_MODEL || "qwen-edit";
+    const maxImages = await veniceMaxInputImages(key, modelId);
+    const selectedReferences = references.slice(0, Math.max(0, maxImages - 1));
+    if (!selectedReferences.length) {
+      throw new Error("The selected Venice edit model does not allow additional reference images.");
+    }
+
+    const referencePrompt = [
+      "Create a complete, finished comic page from the supplied blank canvas. The blank canvas is only a page-sized starting surface, not a scene to preserve.",
+      "Use every following character reference as identity guidance. The references are not panel backgrounds and must not be copied as photographs. Preserve each assigned person's face, facial geometry, hairstyle, skin tone, body proportions and distinguishing features. Never merge or swap identities.",
+      "Render the entire requested comic page, with all panels, gutters, speech bubbles and narration in this single image.",
+      prompt
+    ].join("\n\n");
+
+    const response = await fetch("https://api.venice.ai/api/v1/image/multi-edit", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        modelId,
+        prompt: referencePrompt,
+        images: [blankComicCanvas(config.ratio), ...selectedReferences],
+        safe_mode: false,
+        output_format: "png",
+        enhance_prompt: false
+      })
+    });
+
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error("Venice reference-image generation failed (" + response.status + "): " + detail.slice(0, 1200));
+    }
+    if (response.headers.get("x-venice-is-content-violation") === "true") {
+      throw new Error("Venice rejected this image request under the selected model's content policy.");
+    }
+
+    const contentType = response.headers.get("content-type") || "image/png";
+    if (!contentType.startsWith("image/")) {
+      throw new Error("Venice returned an unexpected response instead of an image.");
+    }
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return {
+      image: "data:" + contentType + ";base64," + bytes.toString("base64"),
+      blurred: response.headers.get("x-venice-is-blurred") === "true",
+      status: "succeeded",
+      generationMode: "single-full-page",
+      pageImageCount: 1,
+      referenceImagesUsed: selectedReferences.length,
+      referenceModel: modelId
+    };
+  }
+
+  const [width, height] = (function () {
+    const dimensions = {
+      "Landscape 16:9": [1152, 648],
+      "Vertical 9:16": [648, 1152],
+      "Square 1:1": [1024, 1024],
+      "Portrait 3:4": [768, 1024],
+      "Portrait 2:3": [768, 1152],
+      "Comic Page A4": [768, 1152]
+    };
+    return dimensions[config.ratio] || dimensions["Portrait 2:3"];
+  })();
+
+  const response = await fetch("https://api.venice.ai/api/v1/image/generate", {
     method: "POST",
     headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: model || process.env.VENICE_IMAGE_MODEL || "z-image-turbo",
       prompt,
-      n: 1,
-      size: veniceSizeForRatio(config.ratio),
-      response_format: "b64_json",
-      output_format: "png",
-      moderation
+      width,
+      height,
+      variants: 1,
+      format: "png",
+      safe_mode: false,
+      return_binary: true
     })
   });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.message || data.message || "Venice image generation failed (" + response.status + ").");
-  const item = data.data?.[0];
-  const image = item?.url || (item?.b64_json ? "data:image/png;base64," + item.b64_json : null);
-  if (!image) throw new Error("Venice returned no image. Check the selected model and output settings.");
-  return { image, blurred: Boolean(item?.blurred), generationMode: "single-full-page", pageImageCount: 1 };
+
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error("Venice image generation failed (" + response.status + "): " + detail.slice(0, 1200));
+  }
+  if (response.headers.get("x-venice-is-content-violation") === "true") {
+    throw new Error("Venice rejected this image request under the selected model's content policy.");
+  }
+
+  const contentType = response.headers.get("content-type") || "image/png";
+  const bytes = Buffer.from(await response.arrayBuffer());
+  return {
+    image: "data:" + contentType + ";base64," + bytes.toString("base64"),
+    blurred: response.headers.get("x-venice-is-blurred") === "true",
+    status: "succeeded",
+    generationMode: "single-full-page",
+    pageImageCount: 1,
+    referenceImagesUsed: 0
+  };
+}
+
+function replicateAspectRatio(ratio) {
+  const ratios = {
+    "Landscape 16:9": "16:9",
+    "Vertical 9:16": "9:16",
+    "Square 1:1": "1:1",
+    "Portrait 3:4": "3:4",
+    "Portrait 2:3": "2:3",
+    "Comic Page A4": "2:3"
+  };
+  return ratios[ratio] || "2:3";
 }
 
 async function generateWithReplicate(prompt, config) {
@@ -259,13 +428,25 @@ async function generateWithReplicate(prompt, config) {
   const owner = process.env.REPLICATE_MODEL_OWNER;
   const name = process.env.REPLICATE_MODEL_NAME;
   const version = process.env.REPLICATE_MODEL_VERSION;
-  if (!token || !owner || !name) throw new Error("Set REPLICATE_API_TOKEN, REPLICATE_MODEL_OWNER and REPLICATE_MODEL_NAME on the server.");
-  const input = { ...parseExtraInput(), prompt, num_outputs: 1 };
-  const referenceKey = process.env.REPLICATE_REFERENCE_INPUT_KEY;
+  if (!token || !owner || !name) {
+    throw new Error("Set REPLICATE_API_TOKEN, REPLICATE_MODEL_OWNER and REPLICATE_MODEL_NAME on the server.");
+  }
+
+  const input = { ...parseExtraInput(), prompt };
   const references = Array.isArray(config.referenceImages)
-    ? config.referenceImages.filter(x => typeof x === "string" && (x.startsWith("https://") || x.startsWith("data:image/")))
+    ? config.referenceImages.filter(value =>
+        typeof value === "string" &&
+        (/^https:\/\//i.test(value) || /^data:image\//i.test(value))
+      ).slice(0, 10)
     : [];
-  if (referenceKey && references.length) input[referenceKey] = references.length === 1 ? references[0] : references;
+  const referenceKey = process.env.REPLICATE_REFERENCE_INPUT_KEY || "input_images";
+  if (references.length) input[referenceKey] = references;
+  if (!input.aspect_ratio) input.aspect_ratio = replicateAspectRatio(config.ratio);
+
+  // Most image models return one image by default. Set a model-specific
+  // output-count key only when that model's schema explicitly requires it.
+  const outputCountKey = process.env.REPLICATE_OUTPUT_COUNT_KEY;
+  if (outputCountKey) input[outputCountKey] = 1;
 
   const url = version
     ? "https://api.replicate.com/v1/predictions"
@@ -303,7 +484,7 @@ app.post("/api/generate", requireAuthenticatedUser, validateGenerationRequest, e
     if (typeof config.scene !== "string" || !config.scene.trim()) return res.status(400).json({ error: "Describe the comic scene before generating." });
     const panels = Number(config.panels);
     if (!allowedPanels.has(panels)) return res.status(400).json({ error: "Choose a supported panel count." });
-    const prompt = buildComicPrompt({ ...config, panels }, provider === "venice" ? 1490 : 30000);
+    const prompt = buildComicPrompt({ ...config, panels }, 30000);
     const result = provider === "openai"
       ? await generateWithOpenAI(prompt, config, previousResponseId || null, refinement || null)
       : provider === "venice"
