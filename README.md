@@ -69,3 +69,32 @@ OpenAI API usage is billed separately from ChatGPT subscriptions. Venice and Rep
 - The default layout is **Adaptive Cinematic (Reference)**: a large opening panel, varied asymmetric panels, occasional diagonal gutters, close-up reaction beats and a visually strong closing panel.
 - The layout plan adapts to the selected panel count. Panel count means the number of complete bordered regions on one page, not the number of generated images.
 - Model capabilities, resolution, and prompt adherence affect the result. Provider-specific input schemas must be respected when switching Replicate models.
+
+
+## Story and episode studio
+
+The Story & Episode Studio adds persistent multi-page planning on top of the existing single-image generation engine:
+
+- Create a series with a title, premise and genre.
+- Create ordered episodes with synopses.
+- Plan individual comic pages with a title, scene beat and dialogue direction.
+- Edit, delete and reorder page plans by page number (new pages are appended).
+- Generate a planned page through the existing selected provider. Each page remains one complete image-generation request.
+- Track planned, generating, generated and failed page states.
+- Link a series to a saved Character Library setup. Its saved reference images are reused when generating pages in that series.
+- Episode status advances to in-progress and becomes completed when every planned page is generated.
+- Generated images remain in the existing comic gallery; storyboard pages store a link to the saved comic record.
+
+### Apply the new migration
+
+Run the SQL migration in Supabase Dashboard → SQL Editor, or apply it with the Supabase CLI:
+
+`supabase/migrations/20261204090000_story_episode_studio.sql`
+
+It creates `comic_series`, `comic_episodes` and `comic_story_pages`, adds user-scoped row-level security policies, indexes, updated-at triggers and a link from a series to an existing `character_sets` record. Existing comic generation and gallery tables are unchanged.
+
+The migration assumes the existing `public.character_sets` and `public.comics` tables from the current Comic Creator Pro database are present.
+
+### Current story-studio boundaries
+
+This release provides story/episode planning and sequential page generation. It does not yet provide a visual drag-and-drop panel editor, per-bubble typography editing, automatic story writing, cross-page AI continuity memory, or a billing/credit wallet. Panel geometry and dialogue rendering remain part of the image model's single-page output.
