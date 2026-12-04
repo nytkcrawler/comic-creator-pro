@@ -168,6 +168,10 @@ async function requireAuthenticatedUser(req, res, next) {
   }
 }
 
+app.get("/api/auth/access", requireAuthenticatedUser, (req, res) => {
+  res.json({ allowed: true, email: req.user.email, role: req.appAccess?.role || "user" });
+});
+
 function validateGenerationRequest(req, res, next) {
   const { provider, config = {} } = req.body || {};
   if (!allowedProviders.has(provider)) return res.status(400).json({ error: "Choose OpenAI, Venice or Replicate." });
