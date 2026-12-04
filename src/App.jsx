@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import AuthGate from "./AuthGate";
 import StoryStudio from "./StoryStudio";
+import StoryWriter from "./StoryWriter";
 import { supabase } from "./lib/supabase";
 import { artStyles, artTraditions, renderingTechniques, visualTreatments, adultSubgenres } from "./styleLibrary";
 
@@ -522,6 +523,7 @@ export default function App() {
       <div className="side-label">WORKSPACE</div>
       <a className="nav active"><Palette size={17}/> Comic Studio</a>
       <a className="nav" href="#characters"><Users size={17}/> Character Library</a>
+      <a className="nav" href="#story-writer"><Sparkles size={17}/> AI Story Writer</a>
       <a className="nav" href="#story-studio"><BookOpen size={17}/> Story Studio</a>
       <a className="nav" href="#gallery"><ImagePlus size={17}/> My Creations</a>
       <div className="side-bottom"><div className="side-status"><span className="pulse"/> Studio ready</div><small>Version 1.0 · Local workspace</small></div>
@@ -538,7 +540,7 @@ export default function App() {
         </div>
       </header>
 
-      <section className="hero"><div><div className="eyebrow"><Sparkles size={13}/> YOUR CREATIVE UNIVERSE</div><h1>Bring your stories<br/><em>to life.</em></h1><p>Design cinematic comic pages with your favorite art styles, characters and AI models.</p></div><div className="hero-art"><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-stamp">PANEL<br/>TO<br/>PANEL</div><div className="hero-spark">✦</div></div></section>
+      <section id="comic-studio" className="hero"><div><div className="eyebrow"><Sparkles size={13}/> YOUR CREATIVE UNIVERSE</div><h1>Bring your stories<br/><em>to life.</em></h1><p>Design cinematic comic pages with your favorite art styles, characters and AI models.</p></div><div className="hero-art"><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-stamp">PANEL<br/>TO<br/>PANEL</div><div className="hero-spark">✦</div></div></section>
 
       <div className="section-heading"><div><span className="step">01</span><div><h2>Comic configuration</h2><p>Shape every detail of your next comic page.</p></div></div><span className="autosave">✓ Auto-saved</span></div>
 
@@ -650,6 +652,7 @@ export default function App() {
         </div>}
       </section>}
 
+      <StoryWriter onUsePage={page => { set("scene", page.scene); set("panels", page.panels); set("dialogue", page.dialogue); set("ending", page.ending); setResult(""); setStatus("AI-written page brief loaded. Review your art settings, then generate."); }} />
       <StoryStudio onGeneratePage={page => generate({ scene: page.scene, panels: page.panels, referenceOverride: page.refs })} savedCharacters={saved} busy={busy || refining} />
 
       <section id="gallery" className="gallery-section"><div className="section-heading"><div><span className="step">03</span><div><h2>Recent creations</h2><p>Your latest generated comic pages on this device.</p></div></div></div>
