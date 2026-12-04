@@ -585,7 +585,7 @@ app.get("/api/admin/models/:provider", requireAuthenticatedUser, requireAdmin, a
     if (!response.ok) return res.status(response.status,).json({ error: payload.error?.message || payload.detail || "Provider model discovery failed." });
     const source = payload.data || payload.models || [];
     const models = source.map(item => ({
-      id: item.id || item.model_id || item.name,
+      id: item.id || item.model_id || (provider === "replicate" && item.owner && item.name ? item.owner + "/" + item.name : item.name),
       name: item.name || item.id || item.model_id,
       description: item.description || "",
       type: item.type || (provider === "replicate" ? "image" : "unknown"),
