@@ -477,6 +477,84 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+
+app.post("/api/story-write", requireAuthenticatedUser, async (req, res) => {
+  try {
+    if (!process.env.OPENAI_API_KEY) {
+      return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server. Add it in Vercel to enable AI Story Writer." });
+    }
+    const body = req.body || {};
+    const idea = clip(body.idea, 5000);
+    if (!idea) return res.status(400).json({ error: "Add a story idea before generating a script." });
+    const pageCount = Math.min(12, Math.max(1, Number(body.pageCount) || 4));
+    const allowedPanelCounts = new Set([1,2,3,4,5,6,7,8,9,12]);
+    const panelCount = allowedPanelCounts.has(Number(body.panelCount)) ? Number(body.panelCount) : 8;
+    const genre = clip(body.genre, 80) || "Drama";
+    const tone = clip(body.tone, 240) || "Cinematic and character-driven";
+    const ending = clip(body.ending, 100) || "Emotional resolution";
+    const characters = clip(body.characters, 1800);
+    const style = clip(body.style, 240);
+    const instructions = [
+      "You are a professional comic-book story editor and visual storyteller.",
+      "Create a coherent, production-ready comic script as JSON only.",
+      "Return exactly this structure: {title:string, logline:string, premise:string, genre:string, continuity:string, pages:[{title:string, scene:string, panel_count:number, panels:[{shot:string, visual:string, dialogue:string, narration:string}]}]}.",
+      "Create exactly " + pageCount + " pages. Each page must contain exactly " + panelCount + " panel objects. Set panel_count to " + panelCount + " on every page.",
+      "Every panel advances the story. Use purposeful variety in establishing shots, medium shots, close-ups, reaction shots and dramatic angles. Keep panel order immediately readable.",
+      "Dialogue must be concise, natural and assigned to the correct speaker by naming the speaker in the dialogue string when useful. Do not invent names when the user has not supplied names; use role descriptions such as 'she' and 'he'.",
+      "Maintain continuity of faces, body proportions, hairstyles, clothing, props, geography, time and lighting. Do not introduce sudden outfit or location changes without story reason.",
+      "Make the requested ending type land clearly in the final page. Avoid filler pages and repetitive compositions.",
+      "All characters depicted in romantic or intimate scenarios must be clearly adults. Keep intimacy consensual. Do not include explicit sexual content.",
+      "Story idea: " + idea,
+      "Genre: " + genre,
+      "Tone: " + tone,
+      "Ending: " + ending,
+      characters ? "Character notes: " + characters : "Character notes: none supplied. Do not invent proper names.",
+      style ? "Art direction note: " + style : ""
+    ].filter(Boolean).join("\n\n");
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: process.env.OPENAI_STORY_MODEL || process.env.OPENAI_RESPONSE_MODEL || "gpt-5.5",
+        input: [{ role: "user", content: [{ type: "input_text", text: instructions }] }],
+        text: { format: { type: "json_object" } },
+        max_output_tokens: Math.min(12000, 1000 + pageCount * panelCount * 95),
+        store: false
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error?.message || "OpenAI story writing failed (" + response.status + ").");
+    const outputText = data.output_text || (data.output || []).flatMap(item => item.content || []).filter(item => item.type === "output_text").map(item => item.text).join("\n");
+    if (!outputText) throw new Error("The AI writer returned an empty script. Please try again.");
+    let script;
+    try { script = JSON.parse(outputText); } catch { throw new Error("The AI writer returned an unreadable script. Please try again."); }
+    if (!script || !Array.isArray(script.pages)) throw new Error("The AI writer returned an incomplete script.");
+    script.pages = script.pages.slice(0, pageCount).map(page => ({
+      title: clip(page.title, 140),
+      scene: clip(page.scene, 1800),
+      panel_count: panelCount,
+      panels: (Array.isArray(page.panels) ? page.panels : []).slice(0, panelCount).map(panel => ({
+        shot: clip(panel.shot, 100),
+        visual: clip(panel.visual, 700),
+        dialogue: clip(panel.dialogue, 300),
+        narration: clip(panel.narration, 240)
+      }))
+    }));
+    if (script.pages.length !== pageCount || script.pages.some(page => page.panels.length !== panelCount)) {
+      throw new Error("The AI writer did not return the requested page and panel counts. Please regenerate.");
+    }
+    script.title = clip(script.title, 140);
+    script.logline = clip(script.logline, 500);
+    script.premise = clip(script.premise, 1800);
+    script.genre = genre;
+    script.continuity = clip(script.continuity, 1800);
+    res.json({ script });
+  } catch (error) {
+    console.error("[story-write]", error);
+    res.status(502).json({ error: error.message || "AI story writing failed." });
+  }
+});
+
 app.post("/api/generate", requireAuthenticatedUser, validateGenerationRequest, enforceGenerationLimit, async (req, res) => {
   try {
     const { provider, config = {}, veniceModel, previousResponseId, refinement } = req.body || {};
