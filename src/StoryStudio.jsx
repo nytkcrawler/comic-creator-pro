@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { BookOpen, Plus, Trash2, WandSparkles, RefreshCw, ChevronRight, Layers3, CheckCircle2, Circle, AlertCircle } from "lucide-react";
 import { supabase } from "./lib/supabase";
 
-export default function StoryStudio({ onGeneratePage, busy = false }) {
+export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy = false }) {
   const [series, setSeries] = useState([]);
   const [episodes, setEpisodes] = useState([]);
   const [pages, setPages] = useState([]);
@@ -11,6 +11,7 @@ export default function StoryStudio({ onGeneratePage, busy = false }) {
   const [title, setTitle] = useState("");
   const [premise, setPremise] = useState("");
   const [genre, setGenre] = useState("Romance");
+  const [characterSetId, setCharacterSetId] = useState("");
   const [episodeTitle, setEpisodeTitle] = useState("");
   const [synopsis, setSynopsis] = useState("");
   const [pageTitle, setPageTitle] = useState("");
@@ -26,7 +27,7 @@ export default function StoryStudio({ onGeneratePage, busy = false }) {
 
   const loadSeries = useCallback(async () => {
     const { data, error: queryError } = await supabase.from("comic_series")
-      .select("id,title,premise,genre,status,created_at").order("updated_at", { ascending: false });
+      .select("id,title,premise,genre,character_set_id,status,created_at").order("updated_at", { ascending: false });
     if (queryError) throw queryError;
     setSeries(data || []);
     if (!activeSeries && data?.length) setActiveSeries(data[0].id);
@@ -64,7 +65,7 @@ export default function StoryStudio({ onGeneratePage, busy = false }) {
       const { data: userData, error: userError } = await supabase.auth.getUser();
       if (userError || !userData?.user) throw new Error("Sign in again before creating a story.");
       const { data, error: insertError } = await supabase.from("comic_series").insert({
-        user_id: userData.user.id, title: title.trim(), premise: premise.trim(), genre
+        user_id: userData.user.id, title: title.trim(), premise: premise.trim(), genre, character_set_id: characterSetId || null
       }).select("id,title,premise,genre,status,created_at").single();
       if (insertError) throw insertError;
       setSeries(items => [data, ...items]); setActiveSeries(data.id);
@@ -110,6 +111,7 @@ export default function StoryStudio({ onGeneratePage, busy = false }) {
       const { error: saveError } = await query;
       if (saveError) throw saveError;
       setEditingPage(null); setPageTitle(""); setScene(""); setDialogue("");
+      await supabase.from("comic_episodes").update({ page_count: Math.max(selectedEpisode?.page_count || 1, pageNumber) }).eq("id", activeEpisode);
       await loadPages(); setNotice(editingPage ? "Storyboard page updated." : "Storyboard page added.");
     } catch (err) { setError(err.message || "Could not save this page."); }
     finally { setLoading(false); }
@@ -133,12 +135,15 @@ export default function StoryStudio({ onGeneratePage, busy = false }) {
     if (markError) return setError(markError.message);
     await loadPages();
     try {
-      const generated = await onGeneratePage({ scene: [page.scene, page.dialogue ? "Dialogue direction: " + page.dialogue : ""].filter(Boolean).join("\n\n") });
+      const selectedCharacter = savedCharacters.find(item => item.id === selectedSeries?.character_set_id);
+      const generated = await onGeneratePage({ scene: [page.scene, page.dialogue ? "Dialogue direction: " + page.dialogue : ""].filter(Boolean).join("\n\n"), refs: selectedCharacter?.refs || [] });
       if (!generated?.id) throw new Error("The image was generated but its saved comic record was not returned.");
       const { error: updateError } = await supabase.from("comic_story_pages")
         .update({ status: "generated", comic_id: generated.id }).eq("id", page.id);
       if (updateError) throw updateError;
-      await supabase.from("comic_episodes").update({ status: "in_progress" }).eq("id", activeEpisode);
+      const { data: pageStates } = await supabase.from("comic_story_pages").select("status").eq("episode_id", activeEpisode);
+      const allGenerated = (pageStates || []).length > 0 && pageStates.every(item => item.status === "generated");
+      await supabase.from("comic_episodes").update({ status: allGenerated ? "completed" : "in_progress" }).eq("id", activeEpisode);
       setNotice("Page generated and linked to your episode.");
       await loadPages();
     } catch (err) {
@@ -173,6 +178,7 @@ export default function StoryStudio({ onGeneratePage, busy = false }) {
         <label className="field"><span className="field-label">GENRE</span><select value={genre} onChange={e => setGenre(e.target.value)}>{["Romance","Drama","Fantasy","Action","Mystery","Thriller","Horror","Science Fiction","Slice of Life","Historical"].map(item => <option key={item}>{item}</option>)}</select></label>
         <button className="outline-btn" disabled={loading} onClick={createSeries}><Plus size={15}/> Create series</button>
         <label className="field"><span className="field-label">YOUR SERIES</span><select value={activeSeries} onChange={e => { setActiveSeries(e.target.value); setActiveEpisode(""); }}>{series.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+        <label className="field"><span className="field-label">LINK CHARACTER BIBLE</span><select value={selectedSeries?.character_set_id || ""} disabled={!selectedSeries} onChange={async e => { const value = e.target.value || null; const { error: updateError } = await supabase.from("comic_series").update({ character_set_id: value }).eq("id", activeSeries); if (updateError) setError(updateError.message); else { setSeries(items => items.map(item => item.id === activeSeries ? { ...item, character_set_id: value } : item)); setNotice("Character Bible linked to this series."); } }}><option value="">Use current studio references</option>{savedCharacters.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select><small>When a series is linked to a saved character setup, its identity and reference images are reused for every generated page.</small></label>
         {selectedSeries && <div className="story-summary"><b>{selectedSeries.title}</b><p>{selectedSeries.premise || "No premise added yet."}</p><button className="icon-button" onClick={deleteSeries}><Trash2 size={14}/> Delete series</button></div>}
       </div>
       <div className="panel-card story-card">
