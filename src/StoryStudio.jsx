@@ -135,7 +135,16 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
     await loadPages();
     try {
       const selectedCharacter = savedCharacters.find(item => item.id === selectedSeries?.character_set_id);
-      const generated = await onGeneratePage({ scene: [page.scene, page.dialogue ? "Dialogue direction: " + page.dialogue : ""].filter(Boolean).join("\n\n"), refs: selectedCharacter?.refs || [] });
+      const storyContext = [
+        "SERIES: " + (selectedSeries?.title || ""),
+        selectedSeries?.premise ? "SERIES PREMISE: " + selectedSeries.premise : "",
+        "EPISODE: " + (selectedEpisode?.title || ""),
+        selectedEpisode?.synopsis ? "EPISODE SYNOPSIS: " + selectedEpisode.synopsis : "",
+        "PAGE " + page.page_number + ": " + (page.title || ""),
+        page.scene,
+        page.dialogue ? "DIALOGUE DIRECTION: " + page.dialogue : ""
+      ].filter(Boolean).join("\n\n");
+      const generated = await onGeneratePage({ scene: storyContext, refs: selectedCharacter?.refs || [] });
       if (!generated?.id) throw new Error("The image was generated but its saved comic record was not returned.");
       const { error: updateError } = await supabase.from("comic_story_pages")
         .update({ status: "generated", comic_id: generated.id }).eq("id", page.id);
