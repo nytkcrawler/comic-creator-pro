@@ -5,6 +5,7 @@ import {
   LoaderCircle, Heart, ChevronDown, Sparkles, LogOut, Mail
 } from "lucide-react";
 import AuthGate from "./AuthGate";
+import StoryStudio from "./StoryStudio";
 import { supabase } from "./lib/supabase";
 import { artStyles, artTraditions, renderingTechniques, visualTreatments, adultSubgenres } from "./styleLibrary";
 
@@ -323,7 +324,8 @@ export default function App() {
     }
   }
 
-  async function generate() {
+  async function generate(overrides = null) {
+    const pageConfig = overrides ? { ...config, ...overrides } : config;
     const temporaryReferencePaths = [];
     setBusy(true); setError(""); setResult(""); setActiveComicId(null); setStatus("Preparing character references…");
     try {
@@ -338,7 +340,7 @@ export default function App() {
           ));
 
       const payload = {
-        ...config,
+        ...pageConfig,
         referenceImages,
         referenceManifest: selectedRefs.map(({ name, character, view }) => ({
           name, character, view
@@ -374,19 +376,22 @@ export default function App() {
       if (!image) throw new Error("The provider completed without returning an image. Check your model output configuration.");
       setResult(image);
       setStatus(data.blurred ? "Generated. Venice marked the result as blurred." : "Your complete comic page is ready. Saving it to your library…");
-      const localItem = { id: Date.now(), image, config: { ...config }, provider, responseId: data.responseId || null };
+      const localItem = { id: Date.now(), image, config: { ...pageConfig }, provider, responseId: data.responseId || null };
       setHistory(h => [localItem, ...h]);
       try {
-        const savedComic = await saveComicPage(image, { ...config }, provider, data.responseId || null);
+        const savedComic = await saveComicPage(image, { ...pageConfig }, provider, data.responseId || null);
         setActiveComicId(savedComic.id);
         setHistory(h => [savedComic, ...h.filter(item => item.id !== localItem.id)]);
         setStatus("Your complete comic page is saved to your account.");
+        return savedComic;
       } catch (saveError) {
         setStatus("Comic generated successfully, but cloud saving failed: " + (saveError.message || "Please download a copy."));
+        if (overrides) throw saveError;
       }
     } catch (e) {
       setError(e.message || "Something went wrong.");
       setStatus("");
+      if (overrides) throw e;
     } finally {
       if (temporaryReferencePaths.length) {
         try {
@@ -516,6 +521,7 @@ export default function App() {
       <div className="side-label">WORKSPACE</div>
       <a className="nav active"><Palette size={17}/> Comic Studio</a>
       <a className="nav" href="#characters"><Users size={17}/> Character Library</a>
+      <a className="nav" href="#story-studio"><BookOpen size={17}/> Story Studio</a>
       <a className="nav" href="#gallery"><ImagePlus size={17}/> My Creations</a>
       <div className="side-bottom"><div className="side-status"><span className="pulse"/> Studio ready</div><small>Version 1.0 · Local workspace</small></div>
     </aside>
@@ -642,6 +648,8 @@ export default function App() {
           <button className="generate-btn" disabled={refining || !refinement.trim()} onClick={refineComic}>{refining ? <><LoaderCircle className="spin" size={18}/> Refining…</> : <><Sparkles size={18}/> Refine with OpenAI</>}</button>
         </div>}
       </section>}
+
+      <StoryStudio onGeneratePage={page => generate({ scene: page.scene })} busy={busy || refining} />
 
       <section id="gallery" className="gallery-section"><div className="section-heading"><div><span className="step">03</span><div><h2>Recent creations</h2><p>Your latest generated comic pages on this device.</p></div></div></div>
         {history.length === 0 ? <div className="empty-gallery"><ImagePlus size={24}/><b>Your gallery is waiting</b><span>Generated comics will appear here.</span></div> : <div className="history-grid">{history.map(item => <button className="history-thumb" key={item.id} onClick={() => { setResult(item.image); setConfig(item.config); setProvider(item.provider); setActiveComicId(item.id); setRefinement(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}><img src={item.image} alt="Past comic"/><span>{item.config.style} · {item.config.panels} panels</span></button>)}</div>}
