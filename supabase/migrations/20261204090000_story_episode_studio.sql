@@ -5,6 +5,7 @@ create table if not exists public.comic_series (
   title text not null check (char_length(title) between 1 and 120),
   premise text not null default '',
   genre text not null default 'Fantasy',
+  character_set_id uuid references public.character_sets(id) on delete set null,
   status text not null default 'active' check (status in ('active','completed','archived')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
