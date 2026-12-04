@@ -47,6 +47,8 @@ export default function App() {
   const [veniceModel, setVeniceModel] = useState("z-image-turbo");
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
+  const [accessCheckReady, setAccessCheckReady] = useState(false);
+  const [accessDenied, setAccessDenied] = useState("");
   const [activeComicId, setActiveComicId] = useState(null);
   const [refinement, setRefinement] = useState("");
   const [refining, setRefining] = useState(false);
@@ -92,6 +94,17 @@ export default function App() {
     });
     return () => { active = false; subscription.unsubscribe(); };
   }, []);
+
+  useEffect(() => {
+    if (!session?.access_token) { setAccessCheckReady(true); setAccessDenied(""); return; }
+    let live = true;
+    setAccessCheckReady(false); setAccessDenied("");
+    fetch("/api/auth/access", { headers: { Authorization: "Bearer " + session.access_token } })
+      .then(async response => { const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || "This account is not authorized."); return data; })
+      .then(() => { if (live) setAccessCheckReady(true); })
+      .catch(error => { if (live) { setAccessDenied(error.message); setAccessCheckReady(true); } });
+    return () => { live = false; };
+  }, [session?.access_token]);
   useEffect(() => { localStorage.setItem("ccp-config", JSON.stringify(config)); }, [config]);
   useEffect(() => { localStorage.setItem("ccp-history", JSON.stringify(history.slice(0, 20))); }, [history]);
   useEffect(() => { localStorage.setItem("ccp-characters", JSON.stringify(saved)); }, [saved]);
@@ -641,7 +654,10 @@ export default function App() {
 
   if (!authReady) return <main className="auth-shell"><section className="auth-card"><h1>Opening your private studio…</h1><p>Checking your secure sign-in.</p></section></main>;
   if (!supabase) return <main className="auth-shell"><section className="auth-card"><h1>Studio setup needed</h1><p>Supabase connection settings are missing. Add the VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY environment variables in Vercel.</p></section></main>;
+
   if (!session) return <AuthGate />;
+  if (!accessCheckReady) return <main className="auth-shell"><section className="auth-card"><h1>Checking studio access…</h1><p>Verifying this account's invitation.</p></section></main>;
+  if (accessDenied) return <main className="auth-shell"><section className="auth-card"><h1>Access not enabled</h1><p>{accessDenied}</p><button onClick={() => supabase.auth.signOut()}>Sign out</button></section></main>;
 
   const adminTabs = ["Overview","Users","Generations","API Keys","Models","Credits","Settings","Feature Flags","Usage","Access","Audit"];
   const characterCards = Array.from(new Map(refs.map(ref => [ref.character || "Character 1", ref])).entries());
