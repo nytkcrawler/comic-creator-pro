@@ -643,184 +643,83 @@ export default function App() {
   if (!supabase) return <main className="auth-shell"><section className="auth-card"><h1>Studio setup needed</h1><p>Supabase connection settings are missing. Add the VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY environment variables in Vercel.</p></section></main>;
   if (!session) return <AuthGate />;
 
-  return <div className="app-shell">
-    <aside className="sidebar">
-      <div className="brand"><div className="brand-mark"><WandSparkles size={22}/></div><div><b>COMIC CREATOR</b><small>PRO STUDIO</small></div></div>
-      <div className="side-label">WORKSPACE</div>
-      <a className="nav active"><Palette size={17}/> Comic Studio</a>
-      <a className="nav" href="#characters"><Users size={17}/> Character Library</a>
-      <a className="nav" href="#story-writer"><Sparkles size={17}/> AI Story Writer</a>
-      <a className="nav" href="#story-studio"><BookOpen size={17}/> Story Studio</a>
-      <a className="nav" href="#gallery"><ImagePlus size={17}/> My Creations</a>
-      {adminSettings?.isAdmin && <a className="nav" href="#control-room"><Settings2 size={17}/> Control Room</a>}
-      <div className="side-bottom"><div className="side-status"><span className="pulse"/> Studio ready</div><small>Version 1.0 · Local workspace</small></div>
-    </aside>
+  const adminTabs = ["Overview","Users","Generations","API Keys","Models","Credits","Settings","Feature Flags","Usage","Access","Audit"];
+  const characterCards = Array.from(new Map(refs.map(ref => [ref.character || "Character 1", ref])).entries());
+  const styleShort = styles.slice(0, 12);
+  const navTo = view => { setActiveView(view); setMobileMenuOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
-    <main className="main">
-      <header className="topbar"><div className="crumb">Workspace <span>/</span> <b>Comic Studio</b></div>
-        <div className="top-actions">
-          <span className={"provider-status " + (health.openai ? "online" : "")}>● OpenAI {health.openai ? "connected" : "needs API key"}</span>
-          <span className={"provider-status " + (health.venice ? "online" : "")}>● Venice {health.venice ? "connected" : "not configured"}</span>
-          <span className={"provider-status " + (health.replicate ? "online" : "")}>● Replicate {health.replicate ? "connected" : "not configured"}</span>
-          <span className="provider-status">{session?.user?.email}</span>
-          <button className="icon-button" title="Sign out" onClick={() => supabase.auth.signOut()}><LogOut size={15}/></button>
-        </div>
+  return <div className="ccp-shell">
+    <aside className={mobileMenuOpen ? "ccp-sidebar open" : "ccp-sidebar"}>
+      <div className="ccp-brand"><div className="ccp-brand-mark"><BookOpen size={27}/><Sparkles size={12}/></div><b>Comic Creator Pro</b><small>AI COMIC CREATION STUDIO</small></div>
+      <div className="ccp-nav-label">WORKSPACE</div>
+      <button className={activeView === "studio" ? "ccp-nav active" : "ccp-nav"} onClick={() => navTo("studio")}><WandSparkles/> Comic Studio</button>
+      <button className={activeView === "writer" ? "ccp-nav active" : "ccp-nav"} onClick={() => navTo("writer")}><Sparkles/> AI Story Writer</button>
+      <button className={activeView === "characters" ? "ccp-nav active" : "ccp-nav"} onClick={() => navTo("characters")}><Users/> Character Library</button>
+      <button className={activeView === "gallery" ? "ccp-nav active" : "ccp-nav"} onClick={() => navTo("gallery")}><ImagePlus/> My Comics</button>
+      <button className={activeView === "editor" ? "ccp-nav active" : "ccp-nav"} onClick={() => navTo("editor")}><LayoutGrid/> Panel Editor</button>
+      <button className="ccp-nav" onClick={() => navTo("studio")}><Palette/> Image Studio</button>
+      {adminSettings?.isAdmin && <button className={activeView === "admin" ? "ccp-nav active" : "ccp-nav"} onClick={() => navTo("admin")}><Settings2/> Control Room</button>}
+      <div className="ccp-nav-separator"/>
+      <button className="ccp-nav" onClick={() => navTo("settings")}><Settings2/> Settings</button>
+      <button className="ccp-nav" onClick={() => supabase.auth.signOut()}><LogOut/> Sign Out</button>
+      <div className="ccp-sidebar-art"><span>EVERY STORY</span><b>DESERVES<br/>A WORLD.</b></div>
+      <div className="ccp-sidebar-foot"><i/> PRIVATE STUDIO · {session.user.email}</div>
+    </aside>
+    <main className="ccp-main">
+      <header className="ccp-topbar">
+        <button className="ccp-mobile-menu" onClick={() => setMobileMenuOpen(v => !v)}><LayoutGrid/></button>
+        <div className="ccp-breadcrumb">Workspace <span>/</span> <b>{activeView === "admin" ? "Control Room" : activeView === "studio" ? "Comic Studio" : activeView[0].toUpperCase()+activeView.slice(1)}</b></div>
+        <div className="ccp-top-right"><span className="ccp-live"><i/> STUDIO ONLINE</span><span className="ccp-user">{session.user.email}</span><button className="ccp-avatar" title="Sign out" onClick={() => supabase.auth.signOut()}><LogOut size={16}/></button></div>
       </header>
 
-      <section id="comic-studio" className="hero"><div><div className="eyebrow"><Sparkles size={13}/> YOUR CREATIVE UNIVERSE</div><h1>Bring your stories<br/><em>to life.</em></h1><p>Design cinematic comic pages with your favorite art styles, characters and AI models.</p></div><div className="hero-art"><div className="hero-orbit orbit-one"/><div className="hero-orbit orbit-two"/><div className="hero-stamp">PANEL<br/>TO<br/>PANEL</div><div className="hero-spark">✦</div></div></section>
-
-      <div className="section-heading"><div><span className="step">01</span><div><h2>Comic configuration</h2><p>Shape every detail of your next comic page.</p></div></div><span className="autosave">✓ Auto-saved</span></div>
-
-      <section className="studio-grid">
-        <div className="form-column">
-          <div className="panel-card">
-            <div className="card-heading"><span className="icon-tile"><Palette size={18}/></span><div><h3>Art direction</h3><p>Choose the visual language of your comic.</p></div></div>
-            <Field label="ART STYLE PRESET"><Select value={config.style} onChange={v => set("style", v)} items={styles}/></Field>
-            <div className="creative-layer-grid">
-              <Field label="01 · ART TRADITION"><Select value={config.artTradition} onChange={v => set("artTradition", v)} items={artTraditions}/></Field>
-              <Field label="02 · RENDERING TECHNIQUE"><Select value={config.renderingTechnique} onChange={v => set("renderingTechnique", v)} items={renderingTechniques}/></Field>
-              <Field label="03 · VISUAL TREATMENT"><Select value={config.visualTreatment} onChange={v => set("visualTreatment", v)} items={visualTreatments}/></Field>
-            </div>
-            <div className="two-col">
-              <Field label="GENRE"><Select value={config.genre} onChange={v => set("genre", v)} items={options.genre}/></Field>
-              <Field label="EMOTIONAL ATMOSPHERE"><Select value={config.mood} onChange={v => set("mood", v)} items={options.mood}/></Field>
-            </div>
-            <Field label="COLOR TREATMENT"><Select value={config.color} onChange={v => set("color", v)} items={options.color}/></Field>
-          </div>
-
-          <div className="panel-card">
-            <div className="card-heading"><span className="icon-tile"><LayoutGrid size={18}/></span><div><h3>Panel composition</h3><p>Control pacing, layout and page proportions.</p></div></div>
-            <Field label="NUMBER OF PANELS"><div className="panel-counts">{panelCounts.map(n => <button key={n} className={config.panels === n ? "count active" : "count"} onClick={() => set("panels", n)}>{n}</button>)}</div></Field>
-            <Field label="PANEL ARRANGEMENT"><Select value={config.layout} onChange={v => set("layout", v)} items={options.layout}/></Field>
-            <Field label="ASPECT RATIO"><Select value={config.ratio} onChange={v => set("ratio", v)} items={options.ratio}/></Field>
-          </div>
-
-          <div className="panel-card">
-            <div className="card-heading"><span className="icon-tile"><BookOpen size={18}/></span><div><h3>Story & scene</h3><p>Give your characters a world to move through.</p></div></div>
-            <Field label="SCENE / STORY" hint="Describe the location, action, important moments and story progression."><textarea rows="5" value={config.scene} onChange={e => set("scene", e.target.value)} placeholder="Describe your comic scene…"/></Field>
-            <Field label="CHARACTER IDENTITY & REFERENCES"><textarea rows="3" value={config.characters} onChange={e => set("characters", e.target.value)}/></Field>
-            <Field label="OUTFIT CONTINUITY"><input value={config.outfit} onChange={e => set("outfit", e.target.value)}/></Field>
-            <div className="identity-lock-panel">
-              <div className="identity-lock-heading"><ShieldCheck size={17}/><div><b>Character identity lock</b><small>Keep each person distinct and recognizable across every panel.</small></div><label className="switch"><input type="checkbox" checked={config.identityLock !== false} onChange={e => set("identityLock", e.target.checked)}/><span/></label></div>
-              <Field label="IDENTITY PRIORITY"><Select value={config.identityPriority || "Strict identity lock"} onChange={v => set("identityPriority", v)} items={["Strict identity lock","High identity consistency","Artistic adaptation"]}/></Field>
-              <div className="identity-checks"><span>✓ Facial structure and features</span><span>✓ Hair and skin tone</span><span>✓ Natural body proportions</span><span>✓ No identity swapping</span></div>
-            </div>
-            <div className="reference-assignment">
-              <Field label="REFERENCE BELONGS TO"><Select value={referenceCharacter} onChange={setReferenceCharacter} items={["Character 1","Character 2","Shared scene reference"]}/></Field>
-              <Field label="REFERENCE VIEW"><Select value={referenceView} onChange={setReferenceView} items={["Face close-up","Front view","Three-quarter view","Side profile","Full body front","Full body back","Outfit reference","Expression reference","Pose reference","Environment reference"]}/></Field>
-            </div>
-            <div className="reference-drop"><ImagePlus size={20}/><div><b>Add character reference images</b><small>PNG, JPEG or WebP · Up to 12 images across multiple characters · 2 MB each. Assign each image to a character and view before uploading. Provider models may accept fewer references.</small></div>
-              <input type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={handleReferenceFiles}/>
-              {refs.length > 0 && <small>{refs.length}/12 references attached</small>}
-            </div>
-            {refs.length > 0 && <div className="reference-gallery">{refs.map((ref,index) => <div className="reference-thumb" key={ref.name + index}><img src={ref.url} alt={ref.name}/><div><b>{ref.character || "Character 1"}</b><small>{ref.view || "Reference"} · {ref.name}</small></div><button className="icon-button" aria-label={"Remove " + ref.name} onClick={() => setRefs(items => items.filter((_,i) => i !== index))}><Trash2 size={14}/></button></div>)}</div>}
-            <div id="characters" className="character-save"><input placeholder="Character set name" value={characterName} onChange={e => setCharacterName(e.target.value)}/><button className="outline-btn" onClick={saveCharacter}><Plus size={15}/> Save character setup</button></div>
-            {saved.length > 0 && <div className="saved-list">{saved.map(c => <div className="saved-item" key={c.id}><button onClick={() => useCharacter(c)}>{c.name}</button><button className="icon-button" onClick={() => deleteCharacterSet(c)}><Trash2 size={14}/></button></div>)}</div>}
-          </div>
-
-          <div className="panel-card">
-            <div className="card-heading"><span className="icon-tile"><Settings2 size={18}/></span><div><h3>Finishing details</h3><p>Typography, rendering quality and ending.</p></div></div>
-            <Field label="DIALOGUE & NARRATION"><Select value={config.dialogue} onChange={v => set("dialogue", v)} items={options.dialogue}/></Field>
-            <div className="two-col">
-              <Field label="ILLUSTRATION DETAIL"><Select value={config.detail} onChange={v => set("detail", v)} items={options.detail}/></Field>
-              <Field label="STORY ENDING"><Select value={config.ending} onChange={v => set("ending", v)} items={options.ending}/></Field>
-            </div>
-          </div>
-
-          <div className="panel-card provider-card">
-            <div className="card-heading"><span className="icon-tile"><Settings2 size={18}/></span><div><h3>AI generation engine</h3><p>Choose which connected provider renders your page.</p></div></div>
-            <div className="provider-options">
-              <button className={provider === "openai" ? "provider-option selected" : "provider-option"} onClick={() => setProvider("openai")}><b>OpenAI GPT Image</b><small>Conversational image generation and edits</small><span>{health.openai ? "Connected" : "Needs API key"}</span></button>
-              <button className={provider === "venice" ? "provider-option selected" : "provider-option"} onClick={() => setProvider("venice")}><b>Venice AI</b><small>Image generation API</small><span>{health.venice ? "Connected" : "Needs API key"}</span></button>
-              <button className={provider === "replicate" ? "provider-option selected" : "provider-option"} onClick={() => setProvider("replicate")}><b>Replicate</b><small>Configurable model endpoint</small><span>{health.replicate ? "Connected" : "Needs API key + model"}</span></button>
-            </div>
-            {provider === "openai" && <div className="provider-note"><Sparkles size={16}/> OpenAI uses the Responses API with image references and multi-turn refinement. One request returns one complete comic page.</div>}
-            {provider === "venice" && <><Field label="VENICE TEXT-TO-IMAGE MODEL"><input value={veniceModel} onChange={e => setVeniceModel(e.target.value)} title="Used when no character references are attached. Set VENICE_IMAGE_MODEL in server .env"/></Field><div className="provider-note"><ImagePlus size={16}/> With character references, Venice uses one multi-edit request with a page-sized blank canvas and your assigned references. The model's image-input limit determines how many references are used.</div></>}
-            <div className="provider-note"><ShieldCheck size={16}/> Provider credentials stay on your server. Model availability and content rules are controlled by each provider.</div>
-            <button className="advanced-toggle" onClick={() => setAdvanced(v => !v)}><Settings2 size={15}/> Advanced content settings <ChevronDown size={15}/></button>
-            {advanced && <div className="adult-settings"><label className="toggle-row"><span><b>18+ mature-content mode</b><small>For adult-only fictional characters and themes. Provider policies still apply.</small></span><input type="checkbox" checked={!!config.adultMode} onChange={e => { if (e.target.checked && window.confirm("I confirm I am 18 or older and will only create content featuring clearly adult fictional characters. Provider policies still apply.")) set("adultMode", true); else set("adultMode", false); }}/></label>
-              {config.adultMode && <><div className="adult-warning">18+ creative setting. All depicted characters must be clearly adults. This setting does not bypass provider safeguards.</div>
-              <Field label="ADULT SUBGENRE"><Select value={config.adultSubgenre || "Sensual Romance"} onChange={v => set("adultSubgenre", v)} items={adultSubgenres}/></Field>
-              <div className="two-col">
-                <Field label="SENSUALITY"><Select value={config.sensuality || "Moderate"} onChange={v => set("sensuality", v)} items={["Subtle","Moderate","Strong"]}/></Field>
-                <Field label="INTIMACY"><Select value={config.intimacy || "Passionate kissing and embraces"} onChange={v => set("intimacy", v)} items={["Romantic affection","Passionate kissing and embraces","Suggestive intimacy","Explicit consensual adult intimacy"]}/></Field>
-              </div>
-              <Field label="ARTISTIC FIGURE TREATMENT"><Select value={config.nudityTreatment || "Implied nudity with strategic shadows and drapery"} onChange={v => set("nudityTreatment", v)} items={["Fully clothed","Elegant lingerie","Implied nudity with strategic shadows and drapery","Classical non-explicit figure study","Artistic full nudity","Nude adult figure study","Silhouette and backlit figure study"]}/></Field>
-              <p className="tiny-note">Use only clearly adult fictional characters and consensual scenarios. The selected provider and model still enforce their own terms and content restrictions.</p>
-            </>}
-              <p className="tiny-note">Provider safeguards and model restrictions always apply.</p>
-            </div>}
-          </div>
-        </div>
-
-        <aside className="preview-column">
-          <div className="preview-card">
-            <div className="preview-top"><div><span className="step">LIVE PREVIEW</span><h3>Your creative brief</h3></div><span className="live-dot">● READY</span></div>
-            <div className="preview-art"><div className="preview-skeleton"><div className="skeleton-bar wide"/><div className="skeleton-row"><i/><i/></div><div className="skeleton-bar"/><div className="skeleton-row"><i/><i/><i/></div></div><div className="preview-overlay"><Sparkles size={19}/><b>Your story starts here</b><span>Your comic artwork will appear after generation.</span></div></div>
-            <div className="preview-meta"><div><small>ART STYLE</small><b>{config.style}</b></div><div><small>PANELS</small><b>{config.panels}</b></div><div><small>GENRE</small><b>{config.genre}</b></div><div><small>ENDING</small><b>{config.ending}</b></div></div>
-            <div className="tip-card"><Sparkles size={18}/><div><b>Artist tip</b><p>For better continuity, describe the characters' positions, outfits and location in the scene. Use the same reference images for every episode.</p></div></div>
-            <div className="security-card"><ShieldCheck size={18}/><div><b>Private API credentials</b><p>Your keys are stored in the backend environment, never in browser code or local storage.</p></div></div>
-          </div>
-
-          <div className="generate-wrap"><div className="prompt-summary"><span>YOUR CONFIGURATION</span><b>{promptPreview}</b><small>ONE image-generation call · {config.panels} adaptive panels · {config.dialogue} · {config.detail}</small></div>
-            <button className="generate-btn" disabled={busy || !config.scene.trim()} onClick={generate}>{busy ? <><LoaderCircle className="spin" size={19}/> Generating your comic…</> : <><WandSparkles size={19}/> Generate comic page <span>✦</span></>}</button>
-            <small className="generate-foot">Exactly one image-generation request returns one complete page with all {config.panels} panels. No per-panel generation, no stitching, no extra image calls. Generation cost is for one image output from your selected provider/model.</small>
-          </div>
-        </aside>
-      </section>
-
-      {(busy || refining || error || result) && <section className="result-section"><div className="section-heading"><div><span className="step">02</span><div><h2>Comic output</h2><p>{status || "Your generated page."}</p></div></div></div>
-        {error && <div className="error-box"><AlertCircle size={17}/>{error}</div>}
-        {result && <div className="result-card"><img src={result} alt="Generated complete comic page"/><div className="result-actions"><button className="outline-btn" onClick={() => downloadImage(result)}><Download size={16}/> Download comic</button><button className="outline-btn" onClick={generate} disabled={busy || refining}><RefreshCw size={16}/> Regenerate</button><button className="primary-small" onClick={newComic}><Plus size={16}/> New comic</button></div></div>}
-        {result && provider === "openai" && activeComicId && <div className="panel-card refine-card">
-          <div className="card-heading"><span className="icon-tile"><Sparkles size={18}/></span><div><h3>Refine this comic</h3><p>Describe a change in plain language. OpenAI will continue from the saved image-generation conversation.</p></div></div>
-          <Field label="WHAT SHOULD CHANGE?"><textarea rows="3" value={refinement} onChange={e => setRefinement(e.target.value)} placeholder="For example: keep the same characters, but make the rain heavier and shift the final panel to a dramatic close-up…"/></Field>
-          <button className="generate-btn" disabled={refining || !refinement.trim()} onClick={refineComic}>{refining ? <><LoaderCircle className="spin" size={18}/> Refining…</> : <><Sparkles size={18}/> Refine with OpenAI</>}</button>
+      {activeView === "admin" && adminSettings?.isAdmin ? <section className="ccp-admin-page">
+        <div className="ccp-admin-head"><div><span className="ccp-kicker">ADMINISTRATION · PRIVATE WORKSPACE</span><h1>Control Room</h1><p>Manage providers, model access and who can enter your studio.</p></div><span className="ccp-admin-badge"><ShieldCheck size={15}/> ADMIN</span></div>
+        <div className="ccp-admin-tabs">{adminTabs.map(tab => <button key={tab} className={adminTab === tab ? "selected" : ""} onClick={() => { setAdminTab(tab); setAdminError(""); setAdminNotice(""); }}>{tab}</button>)}</div>
+        {adminNotice && <div className="ccp-notice"><ShieldCheck size={16}/>{adminNotice}</div>}
+        {adminError && <div className="ccp-error"><AlertCircle size={16}/>{adminError}</div>}
+        {adminTab === "Overview" && <><div className="ccp-admin-stats">
+          <article><small>ACTIVE PROVIDERS</small><b>{Object.values(adminSettings.providers || {}).filter(Boolean).length} / 3</b><span>Connected API services</span></article>
+          <article><small>SAVED CHARACTERS</small><b>{saved.length}</b><span>Reusable character sets</span></article>
+          <article><small>COMIC GENERATIONS</small><b>{history.length}</b><span>Recent saved pages on this device</span></article>
+          <article><small>AUTHORIZED USERS</small><b>{accessUsers.length || "—"}</b><span>Managed access list</span></article>
+        </div><div className="ccp-admin-grid">{["openai","venice","replicate"].map(p => <article className="ccp-provider-card" key={p}><div className="ccp-provider-icon">{p === "openai" ? "◎" : p === "venice" ? "V" : "R"}</div><div><b>{p === "openai" ? "OpenAI" : p === "venice" ? "Venice AI" : "Replicate"}</b><small>{adminSettings.providers?.[p] ? "Credentials configured" : "API key required"}</small></div><span className={adminSettings.providers?.[p] ? "ok" : "warn"}>{adminSettings.providers?.[p] ? "CONNECTED" : "NOT SET"}</span></article>)}</div></>}
+        {adminTab === "API Keys" && <div className="ccp-admin-panel"><div className="ccp-panel-title"><div><h2>Provider API keys</h2><p>Credentials are encrypted server-side. Existing values are never shown.</p></div><ShieldCheck/></div>
+          {["openai","venice","replicate"].map(p => <div className="ccp-key-row" key={p}><div><b>{p === "openai" ? "OpenAI" : p === "venice" ? "Venice AI" : "Replicate"}</b><small>{adminSettings.providers?.[p] ? "Key saved · hidden for security" : "No saved key detected"}</small></div><span className={adminSettings.providers?.[p] ? "ok" : "warn"}>{adminSettings.providers?.[p] ? "Configured" : "Missing"}</span></div>)}
+          <form className="ccp-key-form" onSubmit={saveAdminSettings}><label>OPENAI API KEY<input type="password" autoComplete="new-password" placeholder="Paste a new OpenAI key" value={adminKeys.OPENAI_API_KEY} onChange={e=>setAdminKeys(v=>({...v,OPENAI_API_KEY:e.target.value}))}/></label><label>VENICE API KEY<input type="password" autoComplete="new-password" placeholder="Paste a new Venice key" value={adminKeys.VENICE_API_KEY} onChange={e=>setAdminKeys(v=>({...v,VENICE_API_KEY:e.target.value}))}/></label><label>REPLICATE API TOKEN<input type="password" autoComplete="new-password" placeholder="Paste a new Replicate token" value={adminKeys.REPLICATE_API_TOKEN} onChange={e=>setAdminKeys(v=>({...v,REPLICATE_API_TOKEN:e.target.value}))}/></label><div className="ccp-two-fields"><label>REPLICATE MODEL OWNER<input value={adminKeys.REPLICATE_MODEL_OWNER} onChange={e=>setAdminKeys(v=>({...v,REPLICATE_MODEL_OWNER:e.target.value}))}/></label><label>REPLICATE MODEL NAME<input value={adminKeys.REPLICATE_MODEL_NAME} onChange={e=>setAdminKeys(v=>({...v,REPLICATE_MODEL_NAME:e.target.value}))}/></label></div><button className="ccp-gold-btn" disabled={adminSaving}>{adminSaving ? "Encrypting and saving…" : "Save API keys securely"}</button></form>
         </div>}
-      </section>}
-
-      <StoryWriter onUsePage={page => { set("scene", page.scene); set("panels", page.panels); set("dialogue", page.dialogue); set("ending", page.ending); setResult(""); setStatus("AI-written page brief loaded. Review your art settings, then generate."); }} />
-      <StoryStudio onGeneratePage={page => generate({ scene: page.scene, panels: page.panels, referenceOverride: page.refs })} savedCharacters={saved} busy={busy || refining} />
-
-      <section id="gallery" className="gallery-section"><div className="section-heading"><div><span className="step">03</span><div><h2>Recent creations</h2><p>Your latest generated comic pages on this device.</p></div></div></div>
-        {history.length === 0 ? <div className="empty-gallery"><ImagePlus size={24}/><b>Your gallery is waiting</b><span>Generated comics will appear here.</span></div> : <div className="history-grid">{history.map(item => <button className="history-thumb" key={item.id} onClick={() => { setResult(item.image); setConfig(item.config); setProvider(item.provider); setActiveComicId(item.id); setRefinement(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}><img src={item.image} alt="Past comic"/><span>{item.config.style} · {item.config.panels} panels</span></button>)}</div>}
-      </section>
-      {busy && <div className="generation-overlay" role="status" aria-live="polite">
-        <div className="generation-dialog">
-          <div className="generation-art"><div className="generation-orbit"/><WandSparkles size={34}/><span>✦</span></div>
-          <div className="generation-copy"><span className="generation-kicker">COMIC CREATOR PRO · LIVE RENDER</span><h3>Bringing your story to life</h3><p>{status || "Preparing your creative brief…"}</p></div>
-          <div className="generation-progress"><i/></div>
-          <div className="generation-steps"><span className="done"><ShieldCheck size={14}/> Preparing references</span><span className="active"><LoaderCircle size={14} className="spin"/> Rendering your {config.panels}-panel page</span><span><ImagePlus size={14}/> Saving to your library</span></div>
-          <small>One complete comic page · Keep this tab open while your artwork renders</small>
-        </div>
-      </div>}
-      {adminSettings?.isAdmin && <section id="control-room" className="control-room-section">
-        <div className="section-heading"><div><span className="step">04</span><div><h2>Control Room</h2><p>Private provider credentials and model configuration.</p></div></div><span className="autosave">ADMIN · {adminSettings.email}</span></div>
-        <div className="control-room-grid">
-          <div className="panel-card"><div className="card-heading"><span className="icon-tile"><ShieldCheck size={18}/></span><div><h3>Provider connections</h3><p>Connection status only. Secret values are never displayed.</p></div></div>
-            {["openai","venice","replicate"].map(name => <div className="provider-health-row" key={name}><b>{name === "openai" ? "OpenAI" : name === "venice" ? "Venice AI" : "Replicate"}</b><span className={adminSettings.providers?.[name] ? "configured" : "missing"}>{adminSettings.providers?.[name] ? "Configured" : "Needs credentials"}</span></div>)}
+        {adminTab === "Models" && <div className="ccp-admin-panel"><div className="ccp-panel-title"><div><h2>Model catalogue</h2><p>Fetch the current model list directly from each provider using your saved API key.</p></div><button className="ccp-outline-btn" disabled={modelsLoading} onClick={fetchProviderModels}><RefreshCw size={15} className={modelsLoading ? "spin" : ""}/> {modelsLoading ? "Fetching…" : "Fetch models"}</button></div>
+          <div className="ccp-model-toolbar"><div className="ccp-provider-pills">{["openai","venice","replicate"].map(p=><button key={p} className={modelsProvider===p?"active":""} onClick={()=>{setModelsProvider(p);setModels([]);setModelsError("");}}>{p === "openai" ? "OpenAI" : p === "venice" ? "Venice" : "Replicate"}</button>)}</div><input placeholder="Search model names…" value={modelSearch} onChange={e=>setModelSearch(e.target.value)}/></div>
+          {modelsError && <div className="ccp-error"><AlertCircle size={15}/>{modelsError}</div>}
+          {models.length ? <div className="ccp-model-table"><div className="ccp-model-head"><span>MODEL ID</span><span>OWNER / TYPE</span><span>ACTION</span></div>{models.filter(m=>(m.id+" "+m.name+" "+m.owner).toLowerCase().includes(modelSearch.toLowerCase())).slice(0,200).map(m=><div className="ccp-model-row" key={m.id}><b>{m.name || m.id}<small>{m.id}</small></b><span>{m.owner || m.type || "—"}</span><button onClick={()=>{if(modelsProvider==="venice"){setVeniceModel(m.id);setProvider("venice");setAdminNotice("Selected "+m.id+" for the Studio provider.");}else if(modelsProvider==="replicate"){const bits=m.id.split("/");if(bits.length>=2)setAdminKeys(v=>({...v,REPLICATE_MODEL_OWNER:bits[0],REPLICATE_MODEL_NAME:bits[1]}));setProvider("replicate");setAdminNotice("Selected "+m.id+". Save provider settings to apply the model.");}else setAdminNotice(m.id+" is available in your OpenAI catalogue. The current image generation route uses its configured image model.");}}>Use model</button></div>)}</div> : <div className="ccp-empty-admin"><BookOpen size={24}/><b>No models loaded yet</b><span>Choose a provider and press Fetch models.</span></div>}
+        </div>}
+        {(adminTab === "Users" || adminTab === "Access") && <div className="ccp-admin-panel"><div className="ccp-panel-title"><div><h2>Authorized users</h2><p>Only enabled email addresses can enter the studio. Your admin account is pre-authorized.</p></div><Users/></div>
+          <form className="ccp-add-user" onSubmit={addAccessUser}><input type="email" required placeholder="name@example.com" value={accessEmail} onChange={e=>setAccessEmail(e.target.value)}/><button className="ccp-gold-btn" disabled={accessBusy}><Plus size={15}/> Grant access</button></form>
+          <div className="ccp-access-list">{accessUsers.map(user=><div className="ccp-access-row" key={user.email}><div><b>{user.email}</b><small>{user.role.toUpperCase()} · {user.enabled ? "Enabled" : "Disabled"}</small></div><div className="ccp-access-actions"><button className="ccp-outline-btn" disabled={accessBusy || !user.enabled} onClick={()=>sendAccessLink(user.email)}><Mail size={14}/> Send sign-in link</button>{user.role !== "admin" && <button className="ccp-text-btn" disabled={accessBusy} onClick={()=>toggleAccess(user.email,!user.enabled)}>{user.enabled ? "Disable" : "Enable"}</button>}</div></div>)}</div>
+          <p className="ccp-help">Sign-in links are emailed by Supabase and expire according to your Supabase Auth settings. A link is a one-click sign-in after the recipient opens it. Sessions persist on the device after successful sign-in.</p>
+        </div>}
+        {adminTab !== "Overview" && adminTab !== "API Keys" && adminTab !== "Models" && adminTab !== "Users" && adminTab !== "Access" && <div className="ccp-admin-panel ccp-coming"><Settings2 size={26}/><h2>{adminTab}</h2><p>This section is reserved in the Admin V2 navigation. The working controls in this build are API Keys, live Model Discovery and User Access.</p></div>}
+      </section> : activeView === "admin" ? <div className="ccp-admin-panel"><h2>Control Room access required</h2><p>This account is not on the administrator allowlist.</p></div> : activeView === "studio" ? <>
+        <section className="ccp-hero"><div className="ccp-hero-art"><div className="ccp-hero-glow"/><div className="ccp-hero-copy"><span className="ccp-kicker">AI COMIC CREATION STUDIO</span><h1>Comic Studio</h1><p>Turn your stories into stunning comics</p></div><div className="ccp-hero-orb"/></div></section>
+        <div className="ccp-studio-tabs"><button className="active"><ImagePlus/> Create Comic</button><button onClick={()=>setError("Image-to-comic import is coming next; your existing image references can be added below.")}><ImagePlus/> Image to Comic</button><button onClick={()=>navTo("writer")}><BookOpen/> Continue Story</button><button onClick={()=>setAdvanced(v=>!v)}><Palette/> Edit Comic</button></div>
+        <div className="ccp-workspace">
+          <div className="ccp-builder">
+            <section className="ccp-block ccp-characters"><div className="ccp-block-head"><h2><Users/> Characters <span>({characterCards.length})</span></h2><button onClick={()=>navTo("characters")}>Manage Library <span>→</span></button></div>
+              <div className="ccp-character-strip">{characterCards.map(([name,ref])=><article className="ccp-character-card" key={name}><img src={ref.url} alt={name}/><b>{name}</b><span>✓</span><button title="Remove character references" onClick={()=>setRefs(old=>old.filter(item=>item.character!==name))}>⋮</button></article>)}<button className="ccp-add-character" onClick={()=>document.getElementById("ccp-ref-upload")?.click()}><Plus size={24}/><span>Add Character</span></button></div>
+              <div className="ccp-reference-controls"><Select value={referenceCharacter} onChange={setReferenceCharacter} items={["Character 1","Character 2","Character 3","Character 4","Shared scene reference"]}/><Select value={referenceView} onChange={setReferenceView} items={["Face close-up","Front view","Three-quarter view","Side profile","Full body front","Full body back","Outfit reference","Expression reference","Pose reference","Environment reference"]}/><input id="ccp-ref-upload" type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={handleReferenceFiles}/></div>
+            </section>
+            <section className="ccp-block"><div className="ccp-block-head"><h2><Palette/> Comic Style</h2><span className="ccp-subtle">Choose your visual language</span></div><div className="ccp-style-strip">{styleShort.map((style,i)=><button key={style} className={config.style===style?"ccp-style-card selected":"ccp-style-card"} onClick={()=>set("style",style)}><span className={"ccp-style-art art-"+(i%7)}>{["漫","✦","WEB","油","R","BD","3D"][i%7]}</span><b>{style.replace("Japanese ","").replace("American ","")}</b></button>)}</div><div className="ccp-style-more"><Select value={config.style} onChange={v=>set("style",v)} items={styles}/></div></section>
+            <section className="ccp-block"><div className="ccp-block-head"><h2><LayoutGrid/> Panel Layout & Count</h2><span className="ccp-subtle">Exactly {config.panels} panels</span></div><div className="ccp-panel-picks">{panelCounts.map(n=><button key={n} className={config.panels===n?"selected":""} onClick={()=>set("panels",n)}><span className={"ccp-mini-layout layout-"+n}>{Array.from({length:n},(_,i)=><i key={i}/>)}</span><small>{n} {n===1?"Panel":"Panels"}</small></button>)}</div><div className="ccp-two-fields"><Field label="PANEL ARRANGEMENT"><Select value={config.layout} onChange={v=>set("layout",v)} items={options.layout}/></Field><Field label="PAGE FORMAT"><Select value={config.ratio} onChange={v=>set("ratio",v)} items={options.ratio}/></Field></div></section>
+            <div className="ccp-generate-row"><button className="ccp-outline-btn" onClick={()=>setError("Saved setup presets will be added in the next iteration.")}><BookOpen size={16}/> Saved Setups</button><button className="ccp-gold-btn ccp-generate" disabled={busy||!config.scene.trim()} onClick={generate}>{busy?<><LoaderCircle className="spin" size={17}/> Creating comic…</>:<><WandSparkles size={19}/> Generate Comic</>}</button><button className="ccp-outline-btn" onClick={newComic}><RefreshCw size={15}/> Clear</button></div>
           </div>
-          <form className="panel-card admin-key-form" onSubmit={saveAdminSettings}><div className="card-heading"><span className="icon-tile"><Settings2 size={18}/></span><div><h3>API key vault</h3><p>Enter a new key to add or replace it. Blank fields keep existing keys.</p></div></div>
-            <Field label="OPENAI API KEY"><input type="password" autoComplete="new-password" value={adminKeys.OPENAI_API_KEY} onChange={e => setAdminKeys(v => ({...v,OPENAI_API_KEY:e.target.value}))} placeholder="Paste OpenAI API key"/></Field>
-            <Field label="VENICE API KEY"><input type="password" autoComplete="new-password" value={adminKeys.VENICE_API_KEY} onChange={e => setAdminKeys(v => ({...v,VENICE_API_KEY:e.target.value}))} placeholder="Paste Venice API key"/></Field>
-            <Field label="REPLICATE API TOKEN"><input type="password" autoComplete="new-password" value={adminKeys.REPLICATE_API_TOKEN} onChange={e => setAdminKeys(v => ({...v,REPLICATE_API_TOKEN:e.target.value}))} placeholder="Paste Replicate token"/></Field>
-            <div className="two-col"><Field label="REPLICATE MODEL OWNER"><input value={adminKeys.REPLICATE_MODEL_OWNER} onChange={e => setAdminKeys(v => ({...v,REPLICATE_MODEL_OWNER:e.target.value}))}/></Field><Field label="REPLICATE MODEL"><input value={adminKeys.REPLICATE_MODEL_NAME} onChange={e => setAdminKeys(v => ({...v,REPLICATE_MODEL_NAME:e.target.value}))}/></Field></div>
-            <button className="generate-btn" type="submit" disabled={adminSaving}>{adminSaving ? "Encrypting and saving…" : "Save provider settings"}</button>
-            {adminError && <p className="admin-feedback">{adminError}</p>}
-            <small className="admin-security-note"><ShieldCheck size={13}/> AES-256-GCM encrypted at rest. Keys are only decrypted server-side for provider requests.</small>
-          </form>
+          <aside className="ccp-story-panel"><div className="ccp-story-tabs"><button className={!advanced?"active":""} onClick={()=>setAdvanced(false)}><BookOpen/> Story & Scene</button><button className={advanced?"active":""} onClick={()=>setAdvanced(true)}><Settings2/> Advanced</button></div>
+            {!advanced ? <><Field label="STORY / SCENE IDEA *"><textarea rows="5" value={config.scene} onChange={e=>set("scene",e.target.value)} placeholder="Describe the scene, characters, action and story beats…"/></Field><Field label="GENRE"><Select value={config.genre} onChange={v=>set("genre",v)} items={options.genre}/></Field><Field label="TONE & MOOD"><Select value={config.mood} onChange={v=>set("mood",v)} items={options.mood}/></Field><Field label="STORY ENDING"><Select value={config.ending} onChange={v=>set("ending",v)} items={options.ending}/></Field><Field label="ASPECT RATIO"><Select value={config.ratio} onChange={v=>set("ratio",v)} items={options.ratio}/></Field><Field label="COLOR TREATMENT"><Select value={config.color} onChange={v=>set("color",v)} items={options.color}/></Field><Field label="DIALOGUE"><Select value={config.dialogue} onChange={v=>set("dialogue",v)} items={options.dialogue}/></Field></> : <><Field label="ART TRADITION"><Select value={config.artTradition} onChange={v=>set("artTradition",v)} items={artTraditions}/></Field><Field label="RENDERING TECHNIQUE"><Select value={config.renderingTechnique} onChange={v=>set("renderingTechnique",v)} items={renderingTechniques}/></Field><Field label="VISUAL TREATMENT"><Select value={config.visualTreatment} onChange={v=>set("visualTreatment",v)} items={visualTreatments}/></Field><Field label="ILLUSTRATION DETAIL"><Select value={config.detail} onChange={v=>set("detail",v)} items={options.detail}/></Field><Field label="OUTFIT CONTINUITY"><input value={config.outfit} onChange={e=>set("outfit",e.target.value)}/></Field><Field label="CHARACTER IDENTITY NOTES"><textarea rows="3" value={config.characters} onChange={e=>set("characters",e.target.value)}/></Field><label className="ccp-lock-toggle"><input type="checkbox" checked={config.identityLock!==false} onChange={e=>set("identityLock",e.target.checked)}/> Strict character identity lock</label><Field label="AI PROVIDER"><Select value={provider} onChange={setProvider} items={["openai","venice","replicate"]}/></Field>{provider==="venice"&&<Field label="VENICE MODEL"><input value={veniceModel} onChange={e=>setVeniceModel(e.target.value)}/></Field>}</>}
+            <div className="ccp-provider-foot"><span className={health.openai?"ready":""}>● OpenAI {health.openai?"ready":"key needed"}</span><span className={health.venice?"ready":""}>● Venice {health.venice?"ready":"not set"}</span><span className={health.replicate?"ready":""}>● Replicate {health.replicate?"ready":"not set"}</span></div>
+          </aside>
         </div>
-      </section>}
-      <section id="character-library" className="library-section">
-        <div className="section-heading"><div><span className="step">05</span><div><h2>Character Library</h2><p>Your reusable character sets, saved privately to Supabase.</p></div></div><span className="autosave">{saved.length} saved sets</span></div>
-        {saved.length ? <div className="library-grid">{saved.map(characterSet => <article className="library-card" key={characterSet.id}>
-          <div className="library-card-art">{characterSet.refs?.[0]?.url ? <img src={characterSet.refs[0].url} alt={characterSet.name}/> : <Users size={28}/>}</div>
-          <div className="library-card-body"><b>{characterSet.name}</b><small>{characterSet.characterIds?.length || 1} character record(s) · {characterSet.refs?.length || 0} references</small>
-            <div className="library-card-actions"><button className="primary-small" onClick={() => { useCharacter(characterSet); window.scrollTo({top:0,behavior:"smooth"}); }}>Use in comic</button><button className="icon-button" aria-label={"Delete "+characterSet.name} onClick={() => deleteCharacterSet(characterSet)}><Trash2 size={14}/></button></div>
-          </div>
-        </article>)}</div> : <div className="empty-gallery"><Users size={24}/><b>No character sets saved yet</b><span>Build a character set in Comic Studio and save it to your library.</span></div>}
-      </section>
-      <footer>COMIC CREATOR PRO <span>Made for storytellers.</span></footer>
+        {(busy||refining||error||result)&&<section className="ccp-output"><h2>Comic Output</h2>{error&&<div className="ccp-error"><AlertCircle size={16}/>{error}</div>}{result&&<div className="ccp-result"><img src={result} alt="Generated comic page"/><div><button className="ccp-outline-btn" onClick={()=>downloadImage(result)}><Download size={15}/> Download</button><button className="ccp-outline-btn" onClick={generate}><RefreshCw size={15}/> Regenerate</button></div></div>}</section>}
+        {busy&&<div className="ccp-render-overlay"><div><div className="ccp-render-ring"><WandSparkles/></div><h2>Creating Your Comic…</h2><p>{status||"Crafting story, panels and illustrations…"}</p><div className="ccp-render-bar"><i/></div><small>Preparing references · Generating illustrations · Composing comic page</small></div></div>}
+      </> : activeView === "characters" ? <section className="ccp-library-page"><div className="ccp-page-heading"><span className="ccp-kicker">YOUR CREATIVE CAST</span><h1>Character Library</h1><p>Save reusable character identities and reference sets.</p></div><div className="ccp-admin-panel"><div className="ccp-block-head"><h2>Saved character sets</h2><button onClick={()=>navTo("studio")}>+ Add from Studio</button></div>{saved.length?<div className="ccp-saved-grid">{saved.map(item=><article key={item.id}><div className="ccp-saved-image">{item.refs?.[0]?.url?<img src={item.refs[0].url} alt={item.name}/>:<Users/>}</div><b>{item.name}</b><small>{item.characterIds?.length||1} character records · {item.refs?.length||0} references</small><div><button onClick={()=>{useCharacter(item);navTo("studio");}}>Use in comic</button><button onClick={()=>deleteCharacterSet(item)}><Trash2 size={14}/></button></div></article>)}</div>:<div className="ccp-empty-admin"><Users/><b>Your character library is empty</b><span>Save a character set from Comic Studio to see it here.</span></div>}</div></section> : activeView === "gallery" ? <section className="ccp-library-page"><div className="ccp-page-heading"><span className="ccp-kicker">YOUR WORK</span><h1>My Comics</h1><p>Your recent generated comic pages.</p></div>{history.length?<div className="ccp-gallery-grid">{history.map(item=><button key={item.id} onClick={()=>{setResult(item.image);setConfig(item.config);navTo("studio");}}><img src={item.image} alt={item.title||"Comic page"}/><b>{item.title||item.config.style}</b></button>)}</div>:<div className="ccp-empty-admin"><ImagePlus/><b>No comics saved yet</b></div>}</section> : activeView === "writer" ? <section className="ccp-library-page"><div className="ccp-page-heading"><span className="ccp-kicker">STORY DEVELOPMENT</span><h1>AI Story Writer</h1><p>Build a story brief and send it into Comic Studio.</p></div><StoryWriter onUsePage={page=>{set("scene",page.scene);set("panels",page.panels);set("dialogue",page.dialogue);set("ending",page.ending);navTo("studio");}}/></section> : activeView === "editor" ? <section className="ccp-library-page"><div className="ccp-page-heading"><span className="ccp-kicker">PAGE COMPOSITION</span><h1>Panel Editor</h1><p>Adjust the panel count and arrangement before generating.</p></div><div className="ccp-admin-panel"><div className="ccp-panel-picks">{panelCounts.map(n=><button key={n} className={config.panels===n?"selected":""} onClick={()=>set("panels",n)}><span className={"ccp-mini-layout layout-"+n}>{Array.from({length:n},(_,i)=><i key={i}/>)}</span><small>{n} Panels</small></button>)}</div><Field label="PANEL ARRANGEMENT"><Select value={config.layout} onChange={v=>set("layout",v)} items={options.layout}/></Field><button className="ccp-gold-btn" onClick={()=>navTo("studio")}>Return to Comic Studio</button></div></section> : <section className="ccp-library-page"><div className="ccp-page-heading"><span className="ccp-kicker">PREFERENCES</span><h1>Settings</h1><p>Account and workspace settings.</p></div><div className="ccp-admin-panel"><p>Signed in as <b>{session.user.email}</b></p><button className="ccp-outline-btn" onClick={()=>supabase.auth.signOut()}><LogOut size={15}/> Sign out</button></div></section>}
+      <footer className="ccp-footer">COMIC CREATOR PRO <span>Made for storytellers.</span></footer>
     </main>
   </div>;
 }
