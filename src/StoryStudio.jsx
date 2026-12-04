@@ -66,7 +66,7 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
       const { data: userData, error: userError } = await supabase.auth.getUser();
       if (userError || !userData?.user) throw new Error("Sign in again before creating a story.");
       const { data, error: insertError } = await supabase.from("comic_series").insert({
-        user_id: userData.user.id, title: title.trim(), premise: premise.trim(), genre, character_set_id: characterSetId || null
+        user_id: userData.user.id, title: title.trim(), premise: premise.trim(), genre, character_set_id: null
       }).select("id,title,premise,genre,status,created_at").single();
       if (insertError) throw insertError;
       setSeries(items => [data, ...items]); setActiveSeries(data.id);
