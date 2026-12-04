@@ -16,6 +16,8 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
   const [pageTitle, setPageTitle] = useState("");
   const [scene, setScene] = useState("");
   const [dialogue, setDialogue] = useState("");
+  const [pagePanels, setPagePanels] = useState(8);
+  const [panelBeats, setPanelBeats] = useState("");
   const [editingPage, setEditingPage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -101,7 +103,7 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
       const values = {
         user_id: userData.user.id, episode_id: activeEpisode, page_number: pageNumber,
         title: pageTitle.trim(), scene: scene.trim(), dialogue: dialogue.trim(),
-        panel_plan: { reading_order: "top-to-bottom", continuity: "preserve character identity, outfit and location" },
+        panel_plan: { count: Number(pagePanels), beats: panelBeats.split("\n").map(item => item.trim()).filter(Boolean), reading_order: "top-to-bottom", continuity: "preserve character identity, outfit and location" },
         status: editingPage?.status || "planned"
       };
       const query = editingPage
@@ -109,7 +111,7 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
         : supabase.from("comic_story_pages").insert(values);
       const { error: saveError } = await query;
       if (saveError) throw saveError;
-      setEditingPage(null); setPageTitle(""); setScene(""); setDialogue("");
+      setEditingPage(null); setPageTitle(""); setScene(""); setDialogue(""); setPagePanels(8); setPanelBeats("");
       await supabase.from("comic_episodes").update({ page_count: Math.max(selectedEpisode?.page_count || 1, pageNumber) }).eq("id", activeEpisode);
       await loadPages(); setNotice(editingPage ? "Storyboard page updated." : "Storyboard page added.");
     } catch (err) { setError(err.message || "Could not save this page."); }
@@ -117,7 +119,7 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
   }
 
   function editPage(page) {
-    setEditingPage(page); setPageTitle(page.title || ""); setScene(page.scene || ""); setDialogue(page.dialogue || "");
+    setEditingPage(page); setPageTitle(page.title || ""); setScene(page.scene || ""); setDialogue(page.dialogue || ""); setPagePanels(Number(page.panel_plan?.count) || 8); setPanelBeats((page.panel_plan?.beats || []).join("\n"));
   }
 
   async function deletePage(page) {
@@ -141,10 +143,12 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
         "EPISODE: " + (selectedEpisode?.title || ""),
         selectedEpisode?.synopsis ? "EPISODE SYNOPSIS: " + selectedEpisode.synopsis : "",
         "PAGE " + page.page_number + ": " + (page.title || ""),
+        "PANEL COUNT: exactly " + (page.panel_plan?.count || 8),
+        page.panel_plan?.beats?.length ? "PANEL-BY-PANEL STORYBOARD:\n" + page.panel_plan.beats.map((beat, index) => "Panel " + (index + 1) + ": " + beat).join("\n") : "",
         page.scene,
         page.dialogue ? "DIALOGUE DIRECTION: " + page.dialogue : ""
       ].filter(Boolean).join("\n\n");
-      const generated = await onGeneratePage({ scene: storyContext, refs: selectedCharacter?.refs || [] });
+      const generated = await onGeneratePage({ scene: storyContext, panels: page.panel_plan?.count || 8, refs: selectedCharacter?.refs || [] });
       if (!generated?.id) throw new Error("The image was generated but its saved comic record was not returned.");
       const { error: updateError } = await supabase.from("comic_story_pages")
         .update({ status: "generated", comic_id: generated.id }).eq("id", page.id);
@@ -203,9 +207,11 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
       <div className="story-form-grid">
         <label className="field"><span className="field-label">PAGE TITLE</span><input value={pageTitle} onChange={e => setPageTitle(e.target.value)} placeholder="e.g. An Unexpected Reunion"/></label>
         <label className="field"><span className="field-label">SCENE / VISUAL BEAT</span><textarea rows="4" value={scene} onChange={e => setScene(e.target.value)} placeholder="Describe the setting, actions, camera beats and continuity…"/></label>
+        <label className="field"><span className="field-label">PAGE PANEL COUNT</span><select value={pagePanels} onChange={e => setPagePanels(Number(e.target.value))}>{[1,2,3,4,5,6,7,8,9,12].map(count => <option key={count} value={count}>{count} panels</option>)}</select><small>One complete generated image will contain this exact requested panel count.</small></label>
+        <label className="field"><span className="field-label">PANEL-BY-PANEL BEATS</span><textarea rows="5" value={panelBeats} onChange={e => setPanelBeats(e.target.value)} placeholder={"One line per panel, in reading order. Example:\nWide shot: establish the rainy street\nClose-up: she notices him\nMedium shot: he steps closer"} /><small>Write one visual beat per line. These instructions are added to the single-page generation prompt.</small></label>
         <label className="field"><span className="field-label">DIALOGUE DIRECTION</span><textarea rows="2" value={dialogue} onChange={e => setDialogue(e.target.value)} placeholder="Optional dialogue, narration or speech direction…"/></label>
       </div>
-      <div className="story-actions"><button className="generate-btn" disabled={loading || !activeEpisode} onClick={savePage}>{loading ? "Saving…" : <><Plus size={16}/> {editingPage ? "Update page plan" : "Add page to storyboard"}</>}</button>{editingPage && <button className="outline-btn" onClick={() => { setEditingPage(null); setPageTitle(""); setScene(""); setDialogue(""); }}>Cancel edit</button>}</div>
+      <div className="story-actions"><button className="generate-btn" disabled={loading || !activeEpisode} onClick={savePage}>{loading ? "Saving…" : <><Plus size={16}/> {editingPage ? "Update page plan" : "Add page to storyboard"}</>}</button>{editingPage && <button className="outline-btn" onClick={() => { setEditingPage(null); setPageTitle(""); setScene(""); setDialogue(""); setPagePanels(8); setPanelBeats(""); }}>Cancel edit</button>}</div>
     </div>
     <div className="panel-card story-board">
       <div className="card-heading"><span className="icon-tile"><Layers3 size={18}/></span><div><h3>Episode storyboard</h3><p>{pages.length} planned page{pages.length === 1 ? "" : "s"} · one image per page</p></div><button className="icon-button" onClick={() => loadPages().catch(err => setError(err.message))}><RefreshCw size={15}/></button></div>
