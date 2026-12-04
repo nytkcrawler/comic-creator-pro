@@ -650,7 +650,7 @@ export default function App() {
         </div>}
       </section>}
 
-      <StoryStudio onGeneratePage={page => generate({ scene: page.scene, referenceOverride: page.refs })} savedCharacters={saved} busy={busy || refining} />
+      <StoryStudio onGeneratePage={page => generate({ scene: page.scene, panels: page.panels, referenceOverride: page.refs })} savedCharacters={saved} busy={busy || refining} />
 
       <section id="gallery" className="gallery-section"><div className="section-heading"><div><span className="step">03</span><div><h2>Recent creations</h2><p>Your latest generated comic pages on this device.</p></div></div></div>
         {history.length === 0 ? <div className="empty-gallery"><ImagePlus size={24}/><b>Your gallery is waiting</b><span>Generated comics will appear here.</span></div> : <div className="history-grid">{history.map(item => <button className="history-thumb" key={item.id} onClick={() => { setResult(item.image); setConfig(item.config); setProvider(item.provider); setActiveComicId(item.id); setRefinement(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}><img src={item.image} alt="Past comic"/><span>{item.config.style} · {item.config.panels} panels</span></button>)}</div>}
