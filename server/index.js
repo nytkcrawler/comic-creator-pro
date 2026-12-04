@@ -644,7 +644,8 @@ app.post("/api/generate", requireAuthenticatedUser, attachProviderSettings, vali
 
 app.post("/api/refine", requireAuthenticatedUser, attachProviderSettings, enforceGenerationLimit, async (req, res) => {
   try {
-    const openAiKey = req.providerSettings.OPENAI_API_KEY || process.env.OPENAI_API_KEY;\n    if (!openAiKey) return res.status(503).json({ error: "OpenAI API key is not configured in Control Room." });\n    const { comicId, instruction } = req.body || {};
+    const openAiKey = req.providerSettings.OPENAI_API_KEY || process.env.OPENAI_API_KEY;
+    if (!openAiKey) return res.status(503).json({ error: "OpenAI API key is not configured in Control Room." });\n    const { comicId, instruction } = req.body || {};
     if (typeof comicId !== "string" || !comicId.trim()) {
       return res.status(400).json({ error: "Choose a saved OpenAI comic to refine." });
     }
