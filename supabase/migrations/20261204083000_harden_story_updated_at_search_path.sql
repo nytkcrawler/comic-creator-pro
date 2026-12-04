@@ -1,0 +1,1 @@
+alter function public.set_comic_story_updated_at() set search_path = public;
