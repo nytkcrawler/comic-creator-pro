@@ -62,6 +62,10 @@ export default function App() {
   const [saved, setSaved] = useState(() => load("ccp-characters", []));
   const [characterName, setCharacterName] = useState("");
   const [advanced, setAdvanced] = useState(false);
+  const [adminSettings, setAdminSettings] = useState(null);
+  const [adminKeys, setAdminKeys] = useState({ OPENAI_API_KEY: "", VENICE_API_KEY: "", REPLICATE_API_TOKEN: "", REPLICATE_MODEL_OWNER: "black-forest-labs", REPLICATE_MODEL_NAME: "flux-2-dev" });
+  const [adminError, setAdminError] = useState("");
+  const [adminSaving, setAdminSaving] = useState(false);
 
   useEffect(() => { fetch("/api/health").then(r => r.json()).then(setHealth).catch(() => {}); }, []);
   useEffect(() => {
@@ -553,6 +557,7 @@ export default function App() {
       <a className="nav" href="#story-writer"><Sparkles size={17}/> AI Story Writer</a>
       <a className="nav" href="#story-studio"><BookOpen size={17}/> Story Studio</a>
       <a className="nav" href="#gallery"><ImagePlus size={17}/> My Creations</a>
+      {adminSettings?.isAdmin && <a className="nav" href="#control-room"><Settings2 size={17}/> Control Room</a>}
       <div className="side-bottom"><div className="side-status"><span className="pulse"/> Studio ready</div><small>Version 1.0 · Local workspace</small></div>
     </aside>
 
@@ -694,6 +699,32 @@ export default function App() {
           <small>One complete comic page · Keep this tab open while your artwork renders</small>
         </div>
       </div>}
+      {adminSettings?.isAdmin && <section id="control-room" className="control-room-section">
+        <div className="section-heading"><div><span className="step">04</span><div><h2>Control Room</h2><p>Private provider credentials and model configuration.</p></div></div><span className="autosave">ADMIN · {adminSettings.email}</span></div>
+        <div className="control-room-grid">
+          <div className="panel-card"><div className="card-heading"><span className="icon-tile"><ShieldCheck size={18}/></span><div><h3>Provider connections</h3><p>Connection status only. Secret values are never displayed.</p></div></div>
+            {["openai","venice","replicate"].map(name => <div className="provider-health-row" key={name}><b>{name === "openai" ? "OpenAI" : name === "venice" ? "Venice AI" : "Replicate"}</b><span className={adminSettings.providers?.[name] ? "configured" : "missing"}>{adminSettings.providers?.[name] ? "Configured" : "Needs credentials"}</span></div>)}
+          </div>
+          <form className="panel-card admin-key-form" onSubmit={saveAdminSettings}><div className="card-heading"><span className="icon-tile"><Settings2 size={18}/></span><div><h3>API key vault</h3><p>Enter a new key to add or replace it. Blank fields keep existing keys.</p></div></div>
+            <Field label="OPENAI API KEY"><input type="password" autoComplete="new-password" value={adminKeys.OPENAI_API_KEY} onChange={e => setAdminKeys(v => ({...v,OPENAI_API_KEY:e.target.value}))} placeholder="Paste OpenAI API key"/></Field>
+            <Field label="VENICE API KEY"><input type="password" autoComplete="new-password" value={adminKeys.VENICE_API_KEY} onChange={e => setAdminKeys(v => ({...v,VENICE_API_KEY:e.target.value}))} placeholder="Paste Venice API key"/></Field>
+            <Field label="REPLICATE API TOKEN"><input type="password" autoComplete="new-password" value={adminKeys.REPLICATE_API_TOKEN} onChange={e => setAdminKeys(v => ({...v,REPLICATE_API_TOKEN:e.target.value}))} placeholder="Paste Replicate token"/></Field>
+            <div className="two-col"><Field label="REPLICATE MODEL OWNER"><input value={adminKeys.REPLICATE_MODEL_OWNER} onChange={e => setAdminKeys(v => ({...v,REPLICATE_MODEL_OWNER:e.target.value}))}/></Field><Field label="REPLICATE MODEL"><input value={adminKeys.REPLICATE_MODEL_NAME} onChange={e => setAdminKeys(v => ({...v,REPLICATE_MODEL_NAME:e.target.value}))}/></Field></div>
+            <button className="generate-btn" type="submit" disabled={adminSaving}>{adminSaving ? "Encrypting and saving…" : "Save provider settings"}</button>
+            {adminError && <p className="admin-feedback">{adminError}</p>}
+            <small className="admin-security-note"><ShieldCheck size={13}/> AES-256-GCM encrypted at rest. Keys are only decrypted server-side for provider requests.</small>
+          </form>
+        </div>
+      </section>}
+      <section id="character-library" className="library-section">
+        <div className="section-heading"><div><span className="step">05</span><div><h2>Character Library</h2><p>Your reusable character sets, saved privately to Supabase.</p></div></div><span className="autosave">{saved.length} saved sets</span></div>
+        {saved.length ? <div className="library-grid">{saved.map(characterSet => <article className="library-card" key={characterSet.id}>
+          <div className="library-card-art">{characterSet.refs?.[0]?.url ? <img src={characterSet.refs[0].url} alt={characterSet.name}/> : <Users size={28}/>}</div>
+          <div className="library-card-body"><b>{characterSet.name}</b><small>{characterSet.characterIds?.length || 1} character record(s) · {characterSet.refs?.length || 0} references</small>
+            <div className="library-card-actions"><button className="primary-small" onClick={() => { useCharacter(characterSet); window.scrollTo({top:0,behavior:"smooth"}); }}>Use in comic</button><button className="icon-button" aria-label={"Delete "+characterSet.name} onClick={() => deleteCharacterSet(characterSet)}><Trash2 size={14}/></button></div>
+          </div>
+        </article>)}</div> : <div className="empty-gallery"><Users size={24}/><b>No character sets saved yet</b><span>Build a character set in Comic Studio and save it to your library.</span></div>}
+      </section>
       <footer>COMIC CREATOR PRO <span>Made for storytellers.</span></footer>
     </main>
   </div>;
