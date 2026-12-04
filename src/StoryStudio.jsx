@@ -148,7 +148,7 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
         page.scene,
         page.dialogue ? "DIALOGUE DIRECTION: " + page.dialogue : ""
       ].filter(Boolean).join("\n\n");
-      const generated = await onGeneratePage({ scene: storyContext, panels: page.panel_plan?.count || 8, refs: selectedCharacter?.refs || [] });
+      const generated = await onGeneratePage({ scene: storyContext, panels: page.panel_plan?.count || 8, refs: selectedCharacter ? selectedCharacter.refs : undefined });
       if (!generated?.id) throw new Error("The image was generated but its saved comic record was not returned.");
       const { error: updateError } = await supabase.from("comic_story_pages")
         .update({ status: "generated", comic_id: generated.id }).eq("id", page.id);
