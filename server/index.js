@@ -544,7 +544,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 
-app.post("/api/story-write", requireAuthenticatedUser, async (req, res) => {
+app.post("/api/story-write", requireAuthenticatedUser, attachProviderSettings, async (req, res) => {
   try {
     if (!process.env.OPENAI_API_KEY) {
       return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server. Add it in Vercel to enable AI Story Writer." });
@@ -579,7 +579,7 @@ app.post("/api/story-write", requireAuthenticatedUser, async (req, res) => {
     ].filter(Boolean).join("\n\n");
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
-      headers: { Authorization: "Bearer " + process.env.OPENAI_API_KEY, "Content-Type": "application/json" },
+      headers: { Authorization: "Bearer " + openAiKey, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: process.env.OPENAI_STORY_MODEL || process.env.OPENAI_RESPONSE_MODEL || "gpt-5.5",
         input: [{ role: "user", content: [{ type: "input_text", text: instructions }] }],
@@ -642,9 +642,9 @@ app.post("/api/generate", requireAuthenticatedUser, attachProviderSettings, vali
 });
 
 
-app.post("/api/refine", requireAuthenticatedUser, requireOpenAIConfigured, enforceGenerationLimit, async (req, res) => {
+app.post("/api/refine", requireAuthenticatedUser, attachProviderSettings, enforceGenerationLimit, async (req, res) => {
   try {
-    const { comicId, instruction } = req.body || {};
+    const openAiKey = req.providerSettings.OPENAI_API_KEY || process.env.OPENAI_API_KEY;\n    if (!openAiKey) return res.status(503).json({ error: "OpenAI API key is not configured in Control Room." });\n    const { comicId, instruction } = req.body || {};
     if (typeof comicId !== "string" || !comicId.trim()) {
       return res.status(400).json({ error: "Choose a saved OpenAI comic to refine." });
     }
