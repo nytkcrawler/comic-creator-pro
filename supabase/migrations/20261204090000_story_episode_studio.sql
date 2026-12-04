@@ -75,8 +75,12 @@ create trigger comic_story_pages_updated_at before update on public.comic_story_
 for each row execute function public.set_comic_story_updated_at();
 
 
+-- Keep cross-record validation helpers outside the exposed public schema.
+create schema if not exists private;
+revoke all on schema private from public, anon, authenticated;
+
 -- Enforce ownership across linked records, not just on each row independently.
-create or replace function public.validate_comic_series_links()
+create or replace function private.validate_comic_series_links()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if new.character_set_id is not null and not exists (
@@ -89,9 +93,9 @@ end;
 $$;
 drop trigger if exists comic_series_validate_links on public.comic_series;
 create trigger comic_series_validate_links before insert or update on public.comic_series
-for each row execute function public.validate_comic_series_links();
+for each row execute function private.validate_comic_series_links();
 
-create or replace function public.validate_comic_episode_owner()
+create or replace function private.validate_comic_episode_owner()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if not exists (
@@ -104,9 +108,9 @@ end;
 $$;
 drop trigger if exists comic_episodes_validate_owner on public.comic_episodes;
 create trigger comic_episodes_validate_owner before insert or update on public.comic_episodes
-for each row execute function public.validate_comic_episode_owner();
+for each row execute function private.validate_comic_episode_owner();
 
-create or replace function public.validate_comic_story_page_owner()
+create or replace function private.validate_comic_story_page_owner()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if not exists (
@@ -124,4 +128,8 @@ end;
 $$;
 drop trigger if exists comic_story_pages_validate_owner on public.comic_story_pages;
 create trigger comic_story_pages_validate_owner before insert or update on public.comic_story_pages
-for each row execute function public.validate_comic_story_page_owner();
+for each row execute function private.validate_comic_story_page_owner();
+
+revoke all on function private.validate_comic_series_links() from public, anon, authenticated;
+revoke all on function private.validate_comic_episode_owner() from public, anon, authenticated;
+revoke all on function private.validate_comic_story_page_owner() from public, anon, authenticated;
