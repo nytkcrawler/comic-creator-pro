@@ -143,8 +143,15 @@ export default function App() {
       }];
     }));
     setSaved((sets || []).map(item => {
-      const first = byId.get(item.character_ids?.[0]) || {};
-      return { id: item.id, characterIds: item.character_ids || [], name: item.name, characters: first.characters || "", outfit: first.outfit || "", refs: first.refs || [] };
+      const members = (item.character_ids || []).map(id => byId.get(id)).filter(Boolean);
+      return {
+        id: item.id,
+        characterIds: item.character_ids || [],
+        name: item.name,
+        characters: members.map(member => member.characters).filter(Boolean).join("\\n\\n"),
+        outfit: members.map(member => member.outfit).filter(Boolean).join("\\n\\n"),
+        refs: members.flatMap(member => member.refs || [])
+      };
     }));
   }
 
@@ -302,12 +309,12 @@ export default function App() {
   async function handleReferenceFiles(event) {
     const files = Array.from(event.target.files || []);
     event.target.value = "";
-    const remaining = Math.max(0, 4 - refs.length);
+    const remaining = Math.max(0, 12 - refs.length);
     if (!remaining) {
-      setError("You can attach up to four character reference images.");
+      setError("You can attach up to twelve character reference images across your character set.");
       return;
     }
-    if (files.length > remaining) setError("Only four character reference images can be attached at a time.");
+    if (files.length > remaining) setError("Only twelve character reference images can be attached to one character set.");
     const accepted = files.slice(0, remaining);
     for (const file of accepted) {
       if (!["image/png","image/jpeg","image/webp"].includes(file.type)) {
@@ -416,35 +423,55 @@ export default function App() {
     const userId = authData.user.id;
     const referencePaths = [];
     try {
-      for (const ref of refs) {
-        const response = await fetch(ref.url);
-        const blob = await response.blob();
-        const ext = blob.type === "image/jpeg" ? "jpg" : (blob.type.split("/")[1] || "png");
-        const path = userId + "/" + crypto.randomUUID() + "." + ext;
-        const { error: uploadError } = await supabase.storage.from("character-refs").upload(path, blob, {
-          contentType: blob.type || "image/png",
-          upsert: false
-        });
-        if (uploadError) throw uploadError;
-        referencePaths.push(path);
+      const grouped = new Map();
+      const sourceRefs = refs.length ? refs : [{ name: "No image reference", character: "Character 1", view: "Face close-up", url: null }];
+      for (const ref of sourceRefs) {
+        const label = ref.character || "Character 1";
+        if (!grouped.has(label)) grouped.set(label, []);
+        grouped.get(label).push(ref);
       }
-      const { data: character, error: characterError } = await supabase.from("characters").insert({
-        user_id: userId,
-        name: characterName.trim(),
-        description: JSON.stringify({ characters: config.characters, outfit: config.outfit, referenceMetadata: refs.map(({ name, character, view }) => ({ name, character, view })) }),
-        reference_paths: referencePaths
-      }).select("id").single();
-      if (characterError) throw characterError;
+      const characterIds = [];
+      const savedMembers = [];
+      for (const [label, memberRefs] of grouped) {
+        const paths = [];
+        for (const ref of memberRefs) {
+          if (!ref.url) continue;
+          const response = await fetch(ref.url);
+          if (!response.ok) throw new Error("Could not read reference image " + ref.name + ".");
+          const blob = await response.blob();
+          const ext = blob.type === "image/jpeg" ? "jpg" : (blob.type.split("/")[1] || "png");
+          const path = userId + "/" + crypto.randomUUID() + "." + ext;
+          const { error: uploadError } = await supabase.storage.from("character-refs").upload(path, blob, {
+            contentType: blob.type || "image/png", upsert: false
+          });
+          if (uploadError) throw uploadError;
+          referencePaths.push(path);
+          paths.push(path);
+        }
+        const details = {
+          characters: config.characters,
+          outfit: config.outfit,
+          characterLabel: label,
+          referenceMetadata: memberRefs.map(({ name, character, view }) => ({ name, character, view }))
+        };
+        const { data: character, error: characterError } = await supabase.from("characters").insert({
+          user_id: userId,
+          name: label,
+          description: JSON.stringify(details),
+          reference_paths: paths
+        }).select("id").single();
+        if (characterError) throw characterError;
+        characterIds.push(character.id);
+        savedMembers.push({ characters: config.characters, outfit: config.outfit, refs: memberRefs.map(ref => ({...ref})) });
+      }
       const { data: characterSet, error: setError } = await supabase.from("character_sets").insert({
-        user_id: userId,
-        name: characterName.trim(),
-        character_ids: [character.id]
+        user_id: userId, name: characterName.trim(), character_ids: characterIds
       }).select("id").single();
-      if (setError) {
-        await supabase.from("characters").delete().eq("id", character.id);
-        throw setError;
-      }
-      setSaved(c => [{ id: characterSet.id, characterIds: [character.id], name: characterName.trim(), characters: config.characters, outfit: config.outfit, refs: refs.map(ref => ({...ref})) }, ...c]);
+      if (setError) throw setError;
+      setSaved(c => [{ id: characterSet.id, characterIds, name: characterName.trim(),
+        characters: savedMembers.map(member => member.characters).join("\\n\\n"),
+        outfit: savedMembers.map(member => member.outfit).join("\\n\\n"),
+        refs: savedMembers.flatMap(member => member.refs) }, ...c]);
       setCharacterName("");
       setStatus("Character setup saved to your account.");
     } catch (err) {
@@ -582,9 +609,9 @@ export default function App() {
               <Field label="REFERENCE BELONGS TO"><Select value={referenceCharacter} onChange={setReferenceCharacter} items={["Character 1","Character 2","Shared scene reference"]}/></Field>
               <Field label="REFERENCE VIEW"><Select value={referenceView} onChange={setReferenceView} items={["Face close-up","Front view","Three-quarter view","Side profile","Full body front","Full body back","Outfit reference","Expression reference","Pose reference","Environment reference"]}/></Field>
             </div>
-            <div className="reference-drop"><ImagePlus size={20}/><div><b>Add character reference images</b><small>PNG, JPEG or WebP · Up to 4 images · 2 MB each. Assign each image to a character and view before uploading. Provider models may accept fewer references.</small></div>
+            <div className="reference-drop"><ImagePlus size={20}/><div><b>Add character reference images</b><small>PNG, JPEG or WebP · Up to 12 images across multiple characters · 2 MB each. Assign each image to a character and view before uploading. Provider models may accept fewer references.</small></div>
               <input type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={handleReferenceFiles}/>
-              {refs.length > 0 && <small>{refs.length}/4 references attached</small>}
+              {refs.length > 0 && <small>{refs.length}/12 references attached</small>}
             </div>
             {refs.length > 0 && <div className="reference-gallery">{refs.map((ref,index) => <div className="reference-thumb" key={ref.name + index}><img src={ref.url} alt={ref.name}/><div><b>{ref.character || "Character 1"}</b><small>{ref.view || "Reference"} · {ref.name}</small></div><button className="icon-button" aria-label={"Remove " + ref.name} onClick={() => setRefs(items => items.filter((_,i) => i !== index))}><Trash2 size={14}/></button></div>)}</div>}
             <div id="characters" className="character-save"><input placeholder="Character set name" value={characterName} onChange={e => setCharacterName(e.target.value)}/><button className="outline-btn" onClick={saveCharacter}><Plus size={15}/> Save character setup</button></div>
