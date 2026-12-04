@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateSync } from "node:zlib";
+import crypto from "node:crypto";
 
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -12,6 +13,46 @@ const allowedPanels = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 12]);
 const allowedProviders = new Set(["openai", "venice", "replicate"]);
 
 app.use(express.json({ limit: "25mb" }));
+
+
+const adminEmails = (process.env.COMIC_CREATOR_ADMIN_EMAILS || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
+function encryptSettings(value) {
+  const secret = process.env.COMIC_CREATOR_SETTINGS_ENCRYPTION_KEY;
+  if (!secret) throw new Error("Server settings encryption is not configured.");
+  const key = crypto.createHash("sha256").update(secret).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(value), "utf8"), cipher.final()]);
+  return { v: 1, iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: encrypted.toString("base64") };
+}
+function decryptSettings(value) {
+  if (!value?.data) return {};
+  const secret = process.env.COMIC_CREATOR_SETTINGS_ENCRYPTION_KEY;
+  if (!secret) throw new Error("Server settings encryption is not configured.");
+  const key = crypto.createHash("sha256").update(secret).digest();
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, Buffer.from(value.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(value.tag, "base64"));
+  return JSON.parse(Buffer.concat([decipher.update(Buffer.from(value.data, "base64")), decipher.final()]).toString("utf8"));
+}
+async function getUserSettings(client, userId) {
+  const { data, error } = await client.from("private_app_settings").select("encrypted_settings").eq("user_id", userId).maybeSingle();
+  if (error) throw error;
+  return decryptSettings(data?.encrypted_settings);
+}
+async function attachProviderSettings(req, res, next) {
+  try {
+    req.providerSettings = await getUserSettings(req.userSupabase, req.user.id);
+    next();
+  } catch (error) {
+    console.error("[provider-settings]", error);
+    res.status(503).json({ error: "Could not load your private provider settings." });
+  }
+}
+function requireAdmin(req, res, next) {
+  const email = String(req.user?.email || "").toLowerCase();
+  if (!email || !adminEmails.includes(email)) return res.status(403).json({ error: "Control Room access is restricted to the configured administrator." });
+  next();
+}
 
 function clip(value, max) {
   return String(value ?? "").trim().slice(0, max);
@@ -131,13 +172,13 @@ function validateGenerationRequest(req, res, next) {
   if (!allowedPanels.has(Number(config.panels))) {
     return res.status(400).json({ error: "Choose a supported panel count." });
   }
-  if (provider === "openai" && !process.env.OPENAI_API_KEY) {
+  if (provider === "openai" && !(req.providerSettings?.OPENAI_API_KEY || process.env.OPENAI_API_KEY)) {
     return res.status(503).json({ error: "OpenAI API key is not configured yet. Add OPENAI_API_KEY in Vercel before generating." });
   }
-  if (provider === "venice" && !process.env.VENICE_API_KEY) {
+  if (provider === "venice" && !(req.providerSettings?.VENICE_API_KEY || process.env.VENICE_API_KEY)) {
     return res.status(503).json({ error: "Venice API key is not configured yet." });
   }
-  if (provider === "replicate" && !(process.env.REPLICATE_API_TOKEN && process.env.REPLICATE_MODEL_OWNER && process.env.REPLICATE_MODEL_NAME)) {
+  if (provider === "replicate" && !((req.providerSettings?.REPLICATE_API_TOKEN || process.env.REPLICATE_API_TOKEN) && (req.providerSettings?.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER) && (req.providerSettings?.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME))) {
     return res.status(503).json({ error: "Replicate API token and model settings are not configured yet." });
   }
   next();
@@ -179,8 +220,7 @@ function openAiInputImages(referenceImages) {
     .map(imageUrl => ({ type: "input_image", image_url: imageUrl, detail: "auto" }));
 }
 
-async function generateWithOpenAI(prompt, config, previousResponseId = null, refinement = null) {
-  const key = process.env.OPENAI_API_KEY;
+async function generateWithOpenAI(prompt, config, previousResponseId = null, refinement = null, key = process.env.OPENAI_API_KEY) {
   if (!key) throw new Error("OPENAI_API_KEY is missing on the server. Add it in Vercel Environment Variables to enable OpenAI generation.");
 
   const inputContent = [];
@@ -301,8 +341,7 @@ async function veniceMaxInputImages(key, modelId) {
   }
 }
 
-async function generateWithVenice(prompt, config, model) {
-  const key = process.env.VENICE_API_KEY;
+async function generateWithVenice(prompt, config, model, key = process.env.VENICE_API_KEY) {
   if (!key) throw new Error("VENICE_API_KEY is missing on the server.");
 
   const references = Array.isArray(config.referenceImages)
@@ -423,10 +462,10 @@ function replicateAspectRatio(ratio) {
   return ratios[ratio] || "2:3";
 }
 
-async function generateWithReplicate(prompt, config) {
-  const token = process.env.REPLICATE_API_TOKEN;
-  const owner = process.env.REPLICATE_MODEL_OWNER;
-  const name = process.env.REPLICATE_MODEL_NAME;
+async function generateWithReplicate(prompt, config, settings = {}) {
+  const token = settings.REPLICATE_API_TOKEN || process.env.REPLICATE_API_TOKEN;
+  const owner = settings.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER;
+  const name = settings.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME;
   const version = process.env.REPLICATE_MODEL_VERSION;
   if (!token || !owner || !name) {
     throw new Error("Set REPLICATE_API_TOKEN, REPLICATE_MODEL_OWNER and REPLICATE_MODEL_NAME on the server.");
@@ -466,6 +505,33 @@ async function generateWithReplicate(prompt, config) {
   }
   return { predictionId: data.id, status: data.status || "starting", generationMode: "single-full-page", pageImageCount: 1 };
 }
+
+
+app.get("/api/admin/settings", requireAuthenticatedUser, requireAdmin, async (req, res) => {
+  try {
+    const settings = await getUserSettings(req.userSupabase, req.user.id);
+    res.json({ isAdmin: true, email: req.user.email, providers: {
+      openai: Boolean(settings.OPENAI_API_KEY || process.env.OPENAI_API_KEY),
+      venice: Boolean(settings.VENICE_API_KEY || process.env.VENICE_API_KEY),
+      replicate: Boolean((settings.REPLICATE_API_TOKEN || process.env.REPLICATE_API_TOKEN) && (settings.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER) && (settings.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME))
+    }, models: { replicateOwner: settings.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER || "black-forest-labs", replicateName: settings.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME || "flux-2-dev" } });
+  } catch (error) { res.status(503).json({ error: error.message || "Could not load Control Room settings." }); }
+});
+app.put("/api/admin/settings", requireAuthenticatedUser, requireAdmin, async (req, res) => {
+  try {
+    const current = await getUserSettings(req.userSupabase, req.user.id);
+    const body = req.body || {};
+    const next = { ...current };
+    for (const key of ["OPENAI_API_KEY","VENICE_API_KEY","REPLICATE_API_TOKEN","REPLICATE_MODEL_OWNER","REPLICATE_MODEL_NAME"]) {
+      if (typeof body[key] === "string" && body[key].trim()) next[key] = clip(body[key], key.endsWith("_KEY") || key === "REPLICATE_API_TOKEN" ? 4096 : 160);
+    }
+    if (body.clear && Array.isArray(body.clear)) for (const key of body.clear) if (["OPENAI_API_KEY","VENICE_API_KEY","REPLICATE_API_TOKEN"].includes(key)) delete next[key];
+    const encrypted_settings = encryptSettings(next);
+    const { error } = await req.userSupabase.from("private_app_settings").upsert({ user_id: req.user.id, encrypted_settings, updated_at: new Date().toISOString() }, { onConflict: "user_id" });
+    if (error) throw error;
+    res.json({ saved: true, providers: { openai: Boolean(next.OPENAI_API_KEY || process.env.OPENAI_API_KEY), venice: Boolean(next.VENICE_API_KEY || process.env.VENICE_API_KEY), replicate: Boolean((next.REPLICATE_API_TOKEN || process.env.REPLICATE_API_TOKEN) && (next.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER) && (next.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME)) } });
+  } catch (error) { res.status(500).json({ error: error.message || "Could not save provider settings." }); }
+});
 
 app.get("/api/health", (_req, res) => {
   res.json({
@@ -555,7 +621,7 @@ app.post("/api/story-write", requireAuthenticatedUser, async (req, res) => {
   }
 });
 
-app.post("/api/generate", requireAuthenticatedUser, validateGenerationRequest, enforceGenerationLimit, async (req, res) => {
+app.post("/api/generate", requireAuthenticatedUser, attachProviderSettings, validateGenerationRequest, enforceGenerationLimit, async (req, res) => {
   try {
     const { provider, config = {}, veniceModel, previousResponseId, refinement } = req.body || {};
     if (!allowedProviders.has(provider)) return res.status(400).json({ error: "Choose OpenAI, Venice or Replicate." });
@@ -564,10 +630,10 @@ app.post("/api/generate", requireAuthenticatedUser, validateGenerationRequest, e
     if (!allowedPanels.has(panels)) return res.status(400).json({ error: "Choose a supported panel count." });
     const prompt = buildComicPrompt({ ...config, panels }, 30000);
     const result = provider === "openai"
-      ? await generateWithOpenAI(prompt, config, previousResponseId || null, refinement || null)
+      ? await generateWithOpenAI(prompt, config, previousResponseId || null, refinement || null, req.providerSettings.OPENAI_API_KEY || process.env.OPENAI_API_KEY)
       : provider === "venice"
-        ? await generateWithVenice(prompt, config, veniceModel)
-        : await generateWithReplicate(prompt, config);
+        ? await generateWithVenice(prompt, config, veniceModel, req.providerSettings.VENICE_API_KEY || process.env.VENICE_API_KEY)
+        : await generateWithReplicate(prompt, config, req.providerSettings);
     res.json({ ...result, quota: req.generationQuota });
   } catch (error) {
     console.error("[comic-generate]", error);
