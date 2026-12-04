@@ -73,3 +73,55 @@ for each row execute function public.set_comic_story_updated_at();
 drop trigger if exists comic_story_pages_updated_at on public.comic_story_pages;
 create trigger comic_story_pages_updated_at before update on public.comic_story_pages
 for each row execute function public.set_comic_story_updated_at();
+
+
+-- Enforce ownership across linked records, not just on each row independently.
+create or replace function public.validate_comic_series_links()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.character_set_id is not null and not exists (
+    select 1 from public.character_sets where id = new.character_set_id and user_id = new.user_id
+  ) then
+    raise exception 'Character setup must belong to the same user as the series';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists comic_series_validate_links on public.comic_series;
+create trigger comic_series_validate_links before insert or update on public.comic_series
+for each row execute function public.validate_comic_series_links();
+
+create or replace function public.validate_comic_episode_owner()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (
+    select 1 from public.comic_series where id = new.series_id and user_id = new.user_id
+  ) then
+    raise exception 'Episode series must belong to the same user';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists comic_episodes_validate_owner on public.comic_episodes;
+create trigger comic_episodes_validate_owner before insert or update on public.comic_episodes
+for each row execute function public.validate_comic_episode_owner();
+
+create or replace function public.validate_comic_story_page_owner()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if not exists (
+    select 1 from public.comic_episodes where id = new.episode_id and user_id = new.user_id
+  ) then
+    raise exception 'Storyboard episode must belong to the same user';
+  end if;
+  if new.comic_id is not null and not exists (
+    select 1 from public.comics where id = new.comic_id and user_id = new.user_id
+  ) then
+    raise exception 'Linked comic must belong to the same user';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists comic_story_pages_validate_owner on public.comic_story_pages;
+create trigger comic_story_pages_validate_owner before insert or update on public.comic_story_pages
+for each row execute function public.validate_comic_story_page_owner();
