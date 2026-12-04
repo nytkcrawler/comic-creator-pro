@@ -11,7 +11,6 @@ export default function StoryStudio({ onGeneratePage, savedCharacters = [], busy
   const [title, setTitle] = useState("");
   const [premise, setPremise] = useState("");
   const [genre, setGenre] = useState("Romance");
-  const [characterSetId, setCharacterSetId] = useState("");
   const [episodeTitle, setEpisodeTitle] = useState("");
   const [synopsis, setSynopsis] = useState("");
   const [pageTitle, setPageTitle] = useState("");
