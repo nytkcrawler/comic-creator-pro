@@ -66,6 +66,18 @@ export default function App() {
   const [adminKeys, setAdminKeys] = useState({ OPENAI_API_KEY: "", VENICE_API_KEY: "", REPLICATE_API_TOKEN: "", REPLICATE_MODEL_OWNER: "black-forest-labs", REPLICATE_MODEL_NAME: "flux-2-dev" });
   const [adminError, setAdminError] = useState("");
   const [adminSaving, setAdminSaving] = useState(false);
+  const [activeView, setActiveView] = useState("studio");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [adminTab, setAdminTab] = useState("Overview");
+  const [modelsProvider, setModelsProvider] = useState("openai");
+  const [models, setModels] = useState([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState("");
+  const [modelSearch, setModelSearch] = useState("");
+  const [accessUsers, setAccessUsers] = useState([]);
+  const [accessEmail, setAccessEmail] = useState("");
+  const [accessBusy, setAccessBusy] = useState(false);
+  const [adminNotice, setAdminNotice] = useState("");
 
   useEffect(() => { fetch("/api/health").then(r => r.json()).then(setHealth).catch(() => {}); }, []);
   useEffect(() => {
@@ -83,6 +95,89 @@ export default function App() {
   useEffect(() => { localStorage.setItem("ccp-config", JSON.stringify(config)); }, [config]);
   useEffect(() => { localStorage.setItem("ccp-history", JSON.stringify(history.slice(0, 20))); }, [history]);
   useEffect(() => { localStorage.setItem("ccp-characters", JSON.stringify(saved)); }, [saved]);
+  useEffect(() => {
+    if (!session?.access_token) { setAdminSettings(null); return; }
+    let live = true;
+    fetch("/api/admin/settings", { headers: { Authorization: "Bearer " + session.access_token } })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "Admin access unavailable.");
+        return data;
+      })
+      .then(data => {
+        if (!live) return;
+        setAdminSettings(data);
+        if (data.providers) setHealth(current => ({ ...current, ...data.providers }));
+        setAdminKeys(current => ({ ...current, REPLICATE_MODEL_OWNER: data.models?.replicateOwner || current.REPLICATE_MODEL_OWNER, REPLICATE_MODEL_NAME: data.models?.replicateName || current.REPLICATE_MODEL_NAME }));
+      })
+      .catch(() => { if (live) setAdminSettings(null); });
+    return () => { live = false; };
+  }, [session?.access_token]);
+
+  async function adminFetch(path, options = {}) {
+    const token = session?.access_token;
+    if (!token) throw new Error("Your session expired. Please sign in again.");
+    const response = await fetch(path, { ...options, headers: { "Content-Type": "application/json", Authorization: "Bearer " + token, ...(options.headers || {}) } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Admin request failed.");
+    return data;
+  }
+  async function saveAdminSettings(event) {
+    event?.preventDefault?.();
+    setAdminSaving(true); setAdminError(""); setAdminNotice("");
+    try {
+      const data = await adminFetch("/api/admin/settings", { method: "PUT", body: JSON.stringify(adminKeys) });
+      setAdminSettings(current => ({ ...current, providers: data.providers }));
+      setHealth(current => ({ ...current, ...data.providers }));
+      setAdminKeys(current => ({ ...current, OPENAI_API_KEY: "", VENICE_API_KEY: "", REPLICATE_API_TOKEN: "" }));
+      setAdminNotice("Provider credentials encrypted and saved. Secret values are never sent back to the browser.");
+    } catch (error) { setAdminError(error.message); }
+    finally { setAdminSaving(false); }
+  }
+  async function loadAdminAccess() {
+    const data = await adminFetch("/api/admin/access");
+    setAccessUsers(data.users || []);
+  }
+  async function addAccessUser(event) {
+    event?.preventDefault?.();
+    setAccessBusy(true); setAdminError(""); setAdminNotice("");
+    try {
+      const data = await adminFetch("/api/admin/access", { method: "POST", body: JSON.stringify({ email: accessEmail, role: "user" }) });
+      setAccessEmail("");
+      await loadAdminAccess();
+      setAdminNotice(data.email + " now has app access. Use Send sign-in link to send their secure one-click entry link.");
+    } catch (error) { setAdminError(error.message); }
+    finally { setAccessBusy(false); }
+  }
+  async function toggleAccess(email, enabled) {
+    setAccessBusy(true); setAdminError(""); setAdminNotice("");
+    try { await adminFetch("/api/admin/access", { method: "PATCH", body: JSON.stringify({ email, enabled }) }); await loadAdminAccess(); }
+    catch (error) { setAdminError(error.message); }
+    finally { setAccessBusy(false); }
+  }
+  async function sendAccessLink(email) {
+    setAccessBusy(true); setAdminError(""); setAdminNotice("");
+    try {
+      const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: window.location.origin, shouldCreateUser: true } });
+      if (error) throw error;
+      setAdminNotice("Secure one-click sign-in link sent to " + email + ".");
+    } catch (error) { setAdminError(error.message || "Could not send sign-in link."); }
+    finally { setAccessBusy(false); }
+  }
+  async function fetchProviderModels() {
+    setModelsLoading(true); setModelsError("");
+    try {
+      const data = await adminFetch("/api/admin/models/" + modelsProvider);
+      setModels(data.models || []);
+      setAdminNotice("Fetched " + (data.models || []).length + " " + modelsProvider + " models.");
+    } catch (error) { setModelsError(error.message); setModels([]); }
+    finally { setModelsLoading(false); }
+  }
+  useEffect(() => {
+    if (adminSettings?.isAdmin && adminTab === "Users") loadAdminAccess().catch(error => setAdminError(error.message));
+    if (adminSettings?.isAdmin && adminTab === "Access") loadAdminAccess().catch(error => setAdminError(error.message));
+  }, [adminSettings?.isAdmin, adminTab]);
+
 
   async function loadCloudComics() {
     const { data: comics, error: loadError } = await supabase
