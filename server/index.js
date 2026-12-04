@@ -156,6 +156,11 @@ async function requireAuthenticatedUser(req, res, next) {
     if (error || !data?.user) return res.status(401).json({ error: "Your session has expired. Please sign in again." });
     req.user = data.user;
     req.userSupabase = client;
+    const email = String(data.user.email || "").toLowerCase();
+    const { data: access, error: accessError } = await client.from("app_access_users").select("enabled,role").eq("email", email).maybeSingle();
+    if (accessError) throw accessError;
+    if (!access?.enabled) return res.status(403).json({ error: "This account does not have access to Comic Creator Pro. Ask the administrator to enable it." });
+    req.appAccess = access;
     next();
   } catch (error) {
     console.error("[auth-check]", error);
@@ -531,6 +536,59 @@ app.put("/api/admin/settings", requireAuthenticatedUser, requireAdmin, async (re
     if (error) throw error;
     res.json({ saved: true, providers: { openai: Boolean(next.OPENAI_API_KEY || process.env.OPENAI_API_KEY), venice: Boolean(next.VENICE_API_KEY || process.env.VENICE_API_KEY), replicate: Boolean((next.REPLICATE_API_TOKEN || process.env.REPLICATE_API_TOKEN) && (next.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER) && (next.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME)) } });
   } catch (error) { res.status(500).json({ error: error.message || "Could not save provider settings." }); }
+});
+
+app.get("/api/admin/access", requireAuthenticatedUser, requireAdmin, async (req, res) => {
+  try {
+    const { data, error } = await req.userSupabase.from("app_access_users").select("email,role,enabled,created_at").order("created_at", { ascending: true });
+    if (error) throw error;
+    res.json({ users: data || [] });
+  } catch (error) { res.status(500).json({ error: error.message || "Could not load access list." }); }
+});
+app.post("/api/admin/access", requireAuthenticatedUser, requireAdmin, async (req, res) => {
+  try {
+    const email = clip(req.body?.email, 254).toLowerCase();
+    const role = req.body?.role === "admin" ? "admin" : "user";
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return res.status(400).json({ error: "Enter a valid email address." });
+    const { error } = await req.userSupabase.from("app_access_users").upsert({ email, role, enabled: true, created_by: req.user.id }, { onConflict: "email" });
+    if (error) throw error;
+    res.json({ saved: true, email, role });
+  } catch (error) { res.status(500).json({ error: error.message || "Could not add this user." }); }
+});
+app.patch("/api/admin/access", requireAuthenticatedUser, requireAdmin, async (req, res) => {
+  try {
+    const email = clip(req.body?.email, 254).toLowerCase();
+    const enabled = Boolean(req.body?.enabled);
+    if (email === String(req.user.email).toLowerCase() && !enabled) return res.status(400).json({ error: "You cannot remove your own administrator access." });
+    const { error } = await req.userSupabase.from("app_access_users").update({ enabled }).eq("email", email);
+    if (error) throw error;
+    res.json({ saved: true, email, enabled });
+  } catch (error) { res.status(500).json({ error: error.message || "Could not update access." }); }
+});
+app.get("/api/admin/models/:provider", requireAuthenticatedUser, requireAdmin, attachProviderSettings, async (req, res) => {
+  try {
+    const provider = req.params.provider;
+    const settings = req.providerSettings || {};
+    let url, key;
+    if (provider === "openai") { key = settings.OPENAI_API_KEY || process.env.OPENAI_API_KEY; url = "https://api.openai.com/v1/models"; }
+    else if (provider === "venice") { key = settings.VENICE_API_KEY || process.env.VENICE_API_KEY; url = "https://api.venice.ai/api/v1/models?type=all"; }
+    else if (provider === "replicate") { key = settings.REPLICATE_API_TOKEN || process.env.REPLICATE_API_TOKEN; url = "https://api.replicate.com/v1/models?sort_by=latest_version_created_at&sort_direction=desc"; }
+    else return res.status(400).json({ error: "Unsupported provider." });
+    if (!key) return res.status(409).json({ error: provider + " API key is not configured." });
+    const headers = { Authorization: "Bearer " + key };
+    const response = await fetch(url, { headers });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) return res.status(response.status,).json({ error: payload.error?.message || payload.detail || "Provider model discovery failed." });
+    const source = payload.data || payload.models || [];
+    const models = source.map(item => ({
+      id: item.id || item.model_id || item.name,
+      name: item.name || item.id || item.model_id,
+      description: item.description || "",
+      type: item.type || (provider === "replicate" ? "image" : "unknown"),
+      owner: item.owner || item.owned_by || item.username || ""
+    })).filter(item => item.id);
+    res.json({ provider, models, count: models.length, next: payload.next || null });
+  } catch (error) { res.status(502).json({ error: error.message || "Could not fetch provider models." }); }
 });
 
 app.get("/api/health", (_req, res) => {
