@@ -229,7 +229,7 @@ function openAiInputImages(referenceImages) {
     .map(imageUrl => ({ type: "input_image", image_url: imageUrl, detail: "auto" }));
 }
 
-async function generateWithOpenAI(prompt, config, previousResponseId = null, refinement = null, key = process.env.OPENAI_API_KEY) {
+async function generateWithOpenAI(prompt, config, previousResponseId = null, refinement = null, key = process.env.OPENAI_API_KEY, selectedModel = null) {
   if (!key) throw new Error("OPENAI_API_KEY is missing on the server. Add it in Vercel Environment Variables to enable OpenAI generation.");
 
   const inputContent = [];
@@ -241,7 +241,7 @@ async function generateWithOpenAI(prompt, config, previousResponseId = null, ref
   }
 
   const requestBody = {
-    model: process.env.OPENAI_RESPONSE_MODEL || "gpt-5.5",
+    model: selectedModel || process.env.OPENAI_RESPONSE_MODEL || "gpt-5.5",
     input: [{ role: "user", content: inputContent }],
     tools: [{
       type: "image_generation",
@@ -523,7 +523,7 @@ app.get("/api/admin/settings", requireAuthenticatedUser, requireAdmin, async (re
       openai: Boolean(settings.OPENAI_API_KEY || process.env.OPENAI_API_KEY),
       venice: Boolean(settings.VENICE_API_KEY || process.env.VENICE_API_KEY),
       replicate: Boolean((settings.REPLICATE_API_TOKEN || process.env.REPLICATE_API_TOKEN) && (settings.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER) && (settings.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME))
-    }, models: { replicateOwner: settings.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER || "black-forest-labs", replicateName: settings.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME || "flux-2-dev" } });
+    }, models: { replicateOwner: settings.REPLICATE_MODEL_OWNER || process.env.REPLICATE_MODEL_OWNER || "black-forest-labs", replicateName: settings.REPLICATE_MODEL_NAME || process.env.REPLICATE_MODEL_NAME || "flux-2-dev", openaiResponseModel: settings.OPENAI_RESPONSE_MODEL || process.env.OPENAI_RESPONSE_MODEL || "gpt-5.5", veniceImageModel: settings.VENICE_IMAGE_MODEL || process.env.VENICE_IMAGE_MODEL || "z-image-turbo" } });
   } catch (error) { res.status(503).json({ error: error.message || "Could not load Control Room settings." }); }
 });
 app.put("/api/admin/settings", requireAuthenticatedUser, requireAdmin, async (req, res) => {
@@ -531,7 +531,7 @@ app.put("/api/admin/settings", requireAuthenticatedUser, requireAdmin, async (re
     const current = await getUserSettings(req.userSupabase, req.user.id);
     const body = req.body || {};
     const next = { ...current };
-    for (const key of ["OPENAI_API_KEY","VENICE_API_KEY","REPLICATE_API_TOKEN","REPLICATE_MODEL_OWNER","REPLICATE_MODEL_NAME"]) {
+    for (const key of ["OPENAI_API_KEY","VENICE_API_KEY","REPLICATE_API_TOKEN","REPLICATE_MODEL_OWNER","REPLICATE_MODEL_NAME","OPENAI_RESPONSE_MODEL","VENICE_IMAGE_MODEL"]) {
       if (typeof body[key] === "string" && body[key].trim()) next[key] = clip(body[key], key.endsWith("_KEY") || key === "REPLICATE_API_TOKEN" ? 4096 : 160);
     }
     if (body.clear && Array.isArray(body.clear)) for (const key of body.clear) if (["OPENAI_API_KEY","VENICE_API_KEY","REPLICATE_API_TOKEN"].includes(key)) delete next[key];
@@ -693,9 +693,9 @@ app.post("/api/generate", requireAuthenticatedUser, attachProviderSettings, vali
     if (!allowedPanels.has(panels)) return res.status(400).json({ error: "Choose a supported panel count." });
     const prompt = buildComicPrompt({ ...config, panels }, 30000);
     const result = provider === "openai"
-      ? await generateWithOpenAI(prompt, config, previousResponseId || null, refinement || null, req.providerSettings.OPENAI_API_KEY || process.env.OPENAI_API_KEY)
+      ? await generateWithOpenAI(prompt, config, previousResponseId || null, refinement || null, req.providerSettings.OPENAI_API_KEY || process.env.OPENAI_API_KEY, req.providerSettings.OPENAI_RESPONSE_MODEL)
       : provider === "venice"
-        ? await generateWithVenice(prompt, config, veniceModel, req.providerSettings.VENICE_API_KEY || process.env.VENICE_API_KEY)
+        ? await generateWithVenice(prompt, config, req.providerSettings.VENICE_IMAGE_MODEL || veniceModel, req.providerSettings.VENICE_API_KEY || process.env.VENICE_API_KEY)
         : await generateWithReplicate(prompt, config, req.providerSettings);
     res.json({ ...result, quota: req.generationQuota });
   } catch (error) {
@@ -734,7 +734,9 @@ app.post("/api/refine", requireAuthenticatedUser, attachProviderSettings, enforc
       "",
       generationConfig,
       generationConfig.responseId,
-      instruction
+      instruction,
+      openAiKey,
+      req.providerSettings.OPENAI_RESPONSE_MODEL
     );
 
     res.json({ ...result, quota: req.generationQuota });
