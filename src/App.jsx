@@ -325,14 +325,15 @@ export default function App() {
   }
 
   async function generate(overrides = null) {
-    const pageConfig = overrides ? { ...config, ...overrides } : config;
+    const { referenceOverride, ...configOverrides } = overrides || {};
+    const pageConfig = overrides ? { ...config, ...configOverrides } : config;
     const temporaryReferencePaths = [];
     setBusy(true); setError(""); setResult(""); setActiveComicId(null); setStatus("Preparing character references…");
     try {
       const { data: authData, error: authError } = await supabase.auth.getSession();
       if (authError || !authData?.session) throw new Error("Please sign in again before generating.");
 
-      const selectedRefs = refs.slice(0, 4);
+      const selectedRefs = (referenceOverride || refs).slice(0, 4);
       const referenceImages = provider === "openai"
         ? await Promise.all(selectedRefs.map(toOpenAiReferenceDataUrl))
         : await Promise.all(selectedRefs.map(ref =>
@@ -649,7 +650,7 @@ export default function App() {
         </div>}
       </section>}
 
-      <StoryStudio onGeneratePage={page => generate({ scene: page.scene })} busy={busy || refining} />
+      <StoryStudio onGeneratePage={page => generate({ scene: page.scene, referenceOverride: page.refs })} savedCharacters={saved} busy={busy || refining} />
 
       <section id="gallery" className="gallery-section"><div className="section-heading"><div><span className="step">03</span><div><h2>Recent creations</h2><p>Your latest generated comic pages on this device.</p></div></div></div>
         {history.length === 0 ? <div className="empty-gallery"><ImagePlus size={24}/><b>Your gallery is waiting</b><span>Generated comics will appear here.</span></div> : <div className="history-grid">{history.map(item => <button className="history-thumb" key={item.id} onClick={() => { setResult(item.image); setConfig(item.config); setProvider(item.provider); setActiveComicId(item.id); setRefinement(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}><img src={item.image} alt="Past comic"/><span>{item.config.style} · {item.config.panels} panels</span></button>)}</div>}
