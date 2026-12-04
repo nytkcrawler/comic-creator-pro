@@ -101,7 +101,9 @@ function buildComicPrompt(config, maxLength = 30000) {
     config.adultMode
       ? "All fictional characters must be clearly adults. Follow the image provider's own content policy."
       : "Follow the image provider's content policy. All characters must be clearly adults."
-  ].join("\n\n");
+  ].join("
+
+");
   // The selected provider/model enforces its own prompt-character limit.
   return prompt.slice(0, maxLength);
 }
@@ -225,7 +227,9 @@ async function generateWithOpenAI(prompt, config, previousResponseId = null, ref
 
   const inputContent = [];
   if (refinement) {
-    inputContent.push({ type: "input_text", text: "Refine the previously generated comic page using this instruction. Preserve the established character identities, panel count and story continuity.\n\nRefinement: " + clip(refinement, 2000) });
+    inputContent.push({ type: "input_text", text: "Refine the previously generated comic page using this instruction. Preserve the established character identities, panel count and story continuity.
+
+Refinement: " + clip(refinement, 2000) });
   } else {
     inputContent.push({ type: "input_text", text: prompt });
     inputContent.push(...openAiInputImages(config.referenceImages));
@@ -364,7 +368,9 @@ async function generateWithVenice(prompt, config, model, key = process.env.VENIC
       "Use every following character reference as identity guidance. The references are not panel backgrounds and must not be copied as photographs. Preserve each assigned person's face, facial geometry, hairstyle, skin tone, body proportions and distinguishing features. Never merge or swap identities.",
       "Render the entire requested comic page, with all panels, gutters, speech bubbles and narration in this single image.",
       prompt
-    ].join("\n\n");
+    ].join("
+
+");
 
     const response = await fetch("https://api.venice.ai/api/v1/image/multi-edit", {
       method: "POST",
@@ -576,7 +582,9 @@ app.post("/api/story-write", requireAuthenticatedUser, attachProviderSettings, a
       "Ending: " + ending,
       characters ? "Character notes: " + characters : "Character notes: none supplied. Do not invent proper names.",
       style ? "Art direction note: " + style : ""
-    ].filter(Boolean).join("\n\n");
+    ].filter(Boolean).join("
+
+");
     const response = await fetch("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: { Authorization: "Bearer " + openAiKey, "Content-Type": "application/json" },
@@ -590,7 +598,8 @@ app.post("/api/story-write", requireAuthenticatedUser, attachProviderSettings, a
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error?.message || "OpenAI story writing failed (" + response.status + ").");
-    const outputText = data.output_text || (data.output || []).flatMap(item => item.content || []).filter(item => item.type === "output_text").map(item => item.text).join("\n");
+    const outputText = data.output_text || (data.output || []).flatMap(item => item.content || []).filter(item => item.type === "output_text").map(item => item.text).join("
+");
     if (!outputText) throw new Error("The AI writer returned an empty script. Please try again.");
     let script;
     try { script = JSON.parse(outputText); } catch { throw new Error("The AI writer returned an unreadable script. Please try again."); }
@@ -645,7 +654,8 @@ app.post("/api/generate", requireAuthenticatedUser, attachProviderSettings, vali
 app.post("/api/refine", requireAuthenticatedUser, attachProviderSettings, enforceGenerationLimit, async (req, res) => {
   try {
     const openAiKey = req.providerSettings.OPENAI_API_KEY || process.env.OPENAI_API_KEY;
-    if (!openAiKey) return res.status(503).json({ error: "OpenAI API key is not configured in Control Room." });\n    const { comicId, instruction } = req.body || {};
+    if (!openAiKey) return res.status(503).json({ error: "OpenAI API key is not configured in Control Room." });
+    const { comicId, instruction } = req.body || {};
     if (typeof comicId !== "string" || !comicId.trim()) {
       return res.status(400).json({ error: "Choose a saved OpenAI comic to refine." });
     }
