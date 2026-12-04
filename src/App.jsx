@@ -685,6 +685,15 @@ export default function App() {
       <section id="gallery" className="gallery-section"><div className="section-heading"><div><span className="step">03</span><div><h2>Recent creations</h2><p>Your latest generated comic pages on this device.</p></div></div></div>
         {history.length === 0 ? <div className="empty-gallery"><ImagePlus size={24}/><b>Your gallery is waiting</b><span>Generated comics will appear here.</span></div> : <div className="history-grid">{history.map(item => <button className="history-thumb" key={item.id} onClick={() => { setResult(item.image); setConfig(item.config); setProvider(item.provider); setActiveComicId(item.id); setRefinement(""); window.scrollTo({ top: 0, behavior: "smooth" }); }}><img src={item.image} alt="Past comic"/><span>{item.config.style} · {item.config.panels} panels</span></button>)}</div>}
       </section>
+      {busy && <div className="generation-overlay" role="status" aria-live="polite">
+        <div className="generation-dialog">
+          <div className="generation-art"><div className="generation-orbit"/><WandSparkles size={34}/><span>✦</span></div>
+          <div className="generation-copy"><span className="generation-kicker">COMIC CREATOR PRO · LIVE RENDER</span><h3>Bringing your story to life</h3><p>{status || "Preparing your creative brief…"}</p></div>
+          <div className="generation-progress"><i/></div>
+          <div className="generation-steps"><span className="done"><ShieldCheck size={14}/> Preparing references</span><span className="active"><LoaderCircle size={14} className="spin"/> Rendering your {config.panels}-panel page</span><span><ImagePlus size={14}/> Saving to your library</span></div>
+          <small>One complete comic page · Keep this tab open while your artwork renders</small>
+        </div>
+      </div>}
       <footer>COMIC CREATOR PRO <span>Made for storytellers.</span></footer>
     </main>
   </div>;
